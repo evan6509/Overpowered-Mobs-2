@@ -1,6 +1,6 @@
 # Overpowered Mobs
 
-A Fabric mod for Minecraft 26.2 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more — all using only vanilla items for full client compatibility.
+A Fabric mod for Minecraft 26.2 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more — all using vanilla items and enchantments. Clients can join a modded server without installing this mod; an optional client installation stabilizes cavalry rider rendering.
 
 Fabric is the only supported platform. The experimental Paper port is discontinued and will receive no updates or testing.
 
@@ -9,10 +9,12 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 
 ## Features
 
+These descriptions follow the current `codex/development` source. See [Downloads](#downloads) for the published release and the unreleased change.
+
 ### Core
 - **Mob Boosting** — Most hostile mobs have a 20% chance to receive multiplied health, damage, speed, armor, and follow range (creepers default to 50%, pillagers to 40%, and the Ender Dragon to 100%)
 - **Horde Mode** — Mobs that fail the spawn roll get 3× follow range (configurable speed bonus)
-- **Dynamic Drop Multiplier** — 1.2× drops without armor, 3× with armor
+- **Dynamic Drop Multiplier** — Monster loot-table drops average 1.2× without armor and 3× with armor; elites get 3× even without armor. Piñata babies are excluded
 - **Dimension Multipliers** — Per-dimension stat scaling (e.g., nerf overworld, buff nether)
 
 ### Gear & Combat
@@ -24,9 +26,9 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 - **Second Life** — A rare totem roll lets a hostile mob survive one lethal hit
 
 ### Mobs
-- **Charged Creepers** — Configurable chance (default 100%) for creepers to spawn visually charged
+- **Charged Creepers** — Creepers that pass the boost roll have a configurable charging chance (default 100%); horde creepers skip charging
 - **Cavalry Mounts** — Hostile mobs can spawn riding mounts (zombie on chicken, creeper on phantom, wither skeleton on ghast, skeleton types on skeleton horses)
-- **Skeleton Horsemen** — Skeletons, strays, bogged, and parched can spawn on skeleton horses (20%)
+- **Skeleton Horsemen** — Boosted skeletons, strays, bogged, and parched have a 20% mount roll, subject to safe placement
 - **Zombie Piñata** — Zombies explode into baby zombies on player kill (1% base, 75% when densely packed)
 - **Evil Bunnies** — All rabbits spawn as the killer variant
 - **Silverfish Speed** — Configurable extra speed for silverfish (default 1.0×, disabled)
@@ -34,7 +36,7 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 - **Parched** — Desert skeleton variant gets a bow like other skeletons
 
 ### Aggression & Awareness
-- **Distance Speed System** — Boosted mobs use configurable close/far speed targets (5.6/8.4 nominal m/s), with stat multipliers and potion effects applied on top; actual movement also depends on navigation and physics
+- **Distance Speed System** — Boosted equippable mobs and creepers use configurable close/far speed targets (5.6/8.4 nominal m/s), with stat multipliers and potion effects applied on top; actual movement also depends on navigation and physics
 - **Alert Sound** — Wither spawn sound plays when a boosted equippable mob spawns near a player
 - **Boss Bar** — Per-player boss bar tracking the nearest boosted mob's HP (color-coded)
 - **Mob Name Tags** — Boosted mobs display a red `⚡ Overpowered {MobName}` name tag
@@ -48,7 +50,7 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 - **Boosted Wardens** — Boosted Wardens have an extended sculk vibration listener range
 
 ### Events
-- **Stronghold Mob Wave** — Entering a stronghold (follow_ender_eye advancement) spawns a wave of boosted mobs
+- **Stronghold Mob Wave** — Entering a stronghold (follow_ender_eye advancement) attempts to spawn eight boosted mobs by default, subject to safe placement
 - **Elite Mobs** — A rare tier layered on boosted mobs has extra stats, a purple elite name, and soul-fire particles
 
 ### Commands
@@ -57,7 +59,7 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 ## Config
 
 `config/overpoweredmobs.json` is auto-generated on first launch.
-Invalid config files are preserved. Failed reloads retain the current settings and report an error; an invalid file at startup uses defaults in memory until the file is corrected. Saves use atomic replacement where supported.
+Invalid config files are preserved. Failed reloads retain the current settings and report an error; an invalid file at startup uses defaults in memory until the file is corrected. Saves require atomic replacement; if the filesystem does not support it, saving fails and preserves the original file.
 Per-mob entries inherit the stat multipliers in `defaults` unless they specify an override.
 Explicit per-mob multipliers in older configs are preserved, even when they match shipped defaults. Remove a per-mob field to make it inherit the global value.
 The global `spawnChance` defaults to `0.2` (20%). Existing configs keep their saved value; set the top-level `spawnChance` to `0.2` and run `/opm reload` to apply the new rate. Per-mob `spawnChance` overrides still take precedence.
@@ -74,30 +76,45 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
 | Follow Range    | 2.0×    |
 | XP              | 3.0×    |
 
-### Full config structure
+### Default config example
+
+The example below matches shipped defaults. Dimension scaling is neutral unless you add entries to `dimensions` (for example, `"minecraft:the_nether": 0.5`).
 
 ```json
 {
   "configFormatVersion": 2,
   "enableGear": true,
+  "testMode": false,
   "enableCavalry": true,
   "enablePinata": true,
   "enableBossBar": true,
+  "bossBarRange": 32.0,
   "enableMobNames": true,
   "enableAlertSound": true,
   "enableAggro": true,
+  "aggroFollowRange": 128.0,
   "enableDistanceSpeed": true,
   "aggroCloseSpeed": 5.6,
   "aggroFarSpeed": 8.4,
   "aggroSlowRange": 10.0,
+  "rangedAttackSpeedMultiplier": 2.0,
+  "ghastExplosionMultiplier": 3.0,
+  "piglinBruteGearChance": 0.5,
+  "silverfishSpeedMultiplier": 1.0,
+  "shulkerLevitationDurationMultiplier": 2.0,
   "enableEvilBunnies": true,
   "enablePiglinHive": true,
+  "piglinHiveChance": 0.1,
+  "piglinHiveRange": 32.0,
   "enableStrongholdMobs": true,
+  "strongholdMobCount": 8,
   "enableAngryWolves": true,
   "enableAngryEndermen": true,
   "enableWaterEndermen": true,
   "chargedCreeperChance": 1.0,
   "spawnChance": 0.2,
+  "hordeSpeedMultiplier": 1.0,
+  "hordeFollowRangeMultiplier": 3.0,
   "enableEndermanTeleportStrike": true,
   "endermanTeleportCooldown": 100,
   "endermanTeleportMinRange": 4.0,
@@ -120,7 +137,14 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
   "eliteSpeedMultiplier": 1.25,
   "eliteArmorMultiplier": 2.0,
   "eliteFollowRangeMultiplier": 1.5,
-  "defaults": { ... },
+  "defaults": {
+    "healthMultiplier": 2.0,
+    "damageMultiplier": 2.0,
+    "speedMultiplier": 1.0,
+    "armorMultiplier": 2.0,
+    "followRangeMultiplier": 2.0,
+    "xpMultiplier": 3.0
+  },
   "mobs": {
     "minecraft:pillager": { "spawnChance": 0.4 },
     "minecraft:creeper": { "spawnChance": 0.5 },
@@ -130,9 +154,7 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
       "weaponEnchantments": { "minecraft:impaling": 10 }
     }
   },
-  "dimensions": {
-    "minecraft:the_nether": 0.5
-  },
+  "dimensions": {},
   "cavalry": [
     { "rider": "minecraft:zombie", "mount": "minecraft:chicken", "chance": 0.15, "baby": true },
     { "rider": "minecraft:creeper", "mount": "minecraft:phantom", "chance": 0.03, "baby": false },
@@ -161,17 +183,21 @@ All `/opm` commands require **operator** permission.
 | `/opm testsword`                       | Give yourself a powerful sword for testing mob kills |
 | `/opm cavalry <rider> <mount>`         | Spawn a rider on a mount for testing |
 
-`<attr>` may be `health`, `damage`, `speed`, `armor`, `followRange`, `xp`, or `spawnchance`.
+`<attr>` may be `health`, `damage`, `speed`, `armor`, `followRange`, `xp`, or `spawnchance`. Multipliers accept `0.1`–`100.0`; `spawnchance` accepts `0.0`–`1.0`. Mob IDs accept an optional `minecraft:` prefix. These settings are per-mob overrides; edit `defaults` or the top-level `spawnChance` in the JSON for global changes, then reload.
 
 Run `/opm testsword` as a player to receive an unbreakable netherite **OPM Test Sword**, with +2,040 bonus attack damage and a fast attack cooldown. It has no Looting enchantment, so it preserves normal kill-drop behavior. If your inventory is full, the sword drops at your feet for you to pick up.
 
-Drops remain dynamic: monster loot-table drops are multiplied by 1.2× without armor and 3× with armor. Equipped gear is excluded, and boosted mobs' armor and weapons never drop, including from elites.
+Drops remain dynamic: supported monster loot-table drops average 1.2× without armor and 3× with armor, with fractional extras rolled randomly. Elites always get 3×; piñata babies are excluded. Equipped gear is excluded, and boosted mobs' armor and weapons never drop, including from elites.
 
 ## Downloads
 
-Download the installable Fabric JAR from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases/latest).
+The latest published release, checked on 2026-10-24, is [v0.3.4](https://github.com/evan6509/Overpowered-Mobs-2/releases/tag/v0.3.4) (2026-10-11). Its installable asset is [`overpoweredmobs-0.3.4+mc26.2-b128.jar`](https://github.com/evan6509/Overpowered-Mobs-2/releases/download/v0.3.4/overpoweredmobs-0.3.4%2Bmc26.2-b128.jar).
 
-Changes are developed on `codex/development` and reviewed in a PR into `main`. Every successful push to `main` automatically publishes a new patch version and its JAR. Development pushes, PRs, and manual workflow runs only build and verify the mod.
+Current development adds safer Enderman teleport-strike destinations (loaded chunks, world border, floor support, collision and liquid checks); that fix is not included in v0.3.4. Both the published artifact and current build target Minecraft 26.2. The metadata predicate `>=26.2` does not establish support for 26.3 or later.
+
+For a dedicated server, install Fabric Loader and put Fabric API plus the mod JAR in the server’s `mods` directory. Clients do not need this mod. For single-player or the optional client rendering fix, use a Fabric client with Fabric API and this JAR in its `mods` directory.
+
+Changes are developed on `codex/development` and reviewed in a PR into `main`. Successful pushes to `main` publish a patch release and its JAR; rerunning an already published commit keeps its existing release. Development pushes, PRs into `main`, and manual workflow runs only build and verify the mod. Successful builds upload the installable JAR as the `fabric-mod` Actions artifact with 30-day retention.
 
 Release numbering follows GitHub release history; `mod_version` in `gradle.properties` sets the local version and can request a higher release version. For custom release notes, add `.github/release-notes/v<version>.md`; otherwise, notes list the commits since the previous version.
 
@@ -183,7 +209,7 @@ Release numbering follows GitHub release history; `mod_version` in `gradle.prope
 
 Output: `build/libs/overpoweredmobs-<version>+mc26.2-b<build_number>.jar`
 
-The JAR includes a build number from the git commit count. To deploy it to a local test server and remove older Overpowered Mobs JARs there, run:
+Local builds use `mod_version=0.3.2` unless `OPM_VERSION` overrides it; this local default is separate from the latest published release. The JAR includes a build number from the git commit count. To deploy it to a local test server and remove older Overpowered Mobs JARs there, run:
 
 ```bash
 ./gradlew deployToTestServer -PtestServerModsDir="/path/to/server/mods"
@@ -195,3 +221,7 @@ The JAR includes a build number from the git commit count. To deploy it to a loc
 - Fabric Loader 0.19.3+
 - Fabric API 0.154.2+
 - Java 25
+
+## Validation
+
+The repository has no committed test suite or test dependencies. The release workflow builds the mod and verifies the installable JAR with `python3 scripts/verify_mod_jar.py`; this checks packaging, not gameplay. The [October 10 audit](docs/bug-fixes-2026-10-10.md#validation) records temporary automated probes and startup checks, with explicit limits: no running world or connected-client gameplay validation. This README audit did not run a build, tests, Minecraft, deployment, or release publication.

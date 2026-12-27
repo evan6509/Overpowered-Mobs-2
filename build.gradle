@@ -98,3 +98,38 @@ publishing {
         mavenLocal()
     }
 }
+
+// Opt-in server benchmark: ./gradlew runBench -Pbench [-PbenchMobs=100] [-PbenchMode=boosted|natural|horde] [-PbenchVanilla] [-PbenchJfr=<file>]
+if (project.hasProperty("bench")) {
+    sourceSets {
+        bench {
+            compileClasspath += main.compileClasspath + main.output
+            runtimeClasspath += main.runtimeClasspath + main.output
+        }
+    }
+    loom {
+        mods {
+            "overpoweredmobs" { sourceSet sourceSets.main }
+            "opmbench" { sourceSet sourceSets.bench }
+        }
+        runs {
+            bench {
+                server()
+                source sourceSets.bench
+                runDir "build/bench-run"
+                property "fabric-api.gametest"
+                property "fabric-api.gametest.filter", "opmbench:*"
+                ["mobs", "kinds", "mode", "reach", "warmup", "measure", "micro", "verify"].each { name ->
+                    def value = project.findProperty("bench" + name.capitalize())
+                    if (value != null) property "opm.bench." + name, value.toString()
+                }
+                // Vanilla baseline: same benchmark, same arena, mod not loaded.
+                if (project.hasProperty("benchVanilla")) property "fabric.debug.disableModIds", "overpoweredmobs"
+                vmArgs "-Xms512m", "-Xmx1250m", "-XX:+UseG1GC"
+                if (project.hasProperty("benchJfr")) {
+                    vmArg "-XX:StartFlightRecording=filename=${project.property('benchJfr')},settings=profile"
+                }
+            }
+        }
+    }
+}

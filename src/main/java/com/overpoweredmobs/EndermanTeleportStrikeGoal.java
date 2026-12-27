@@ -95,14 +95,22 @@ public class EndermanTeleportStrikeGoal extends Goal {
             double z = target.getZ() + Math.sin(angle) * distance;
             BlockPos feet = BlockPos.containing(x, y, z);
             BlockPos floor = feet.below();
+            AABB destinationBox = currentBox.move(x - enderman.getX(), y - enderman.getY(), z - enderman.getZ());
+            // Check the whole landing area before reading blocks, which can load chunks.
+            // Collision checks only enforce the border near the mob's current position.
+            if (!level.hasChunksAt(
+                BlockPos.containing(destinationBox.minX, destinationBox.minY - 1.0, destinationBox.minZ),
+                BlockPos.containing(destinationBox.maxX, destinationBox.maxY, destinationBox.maxZ))
+                || !level.getWorldBorder().isWithinBounds(destinationBox)) {
+                continue;
+            }
             if (!level.getBlockState(feet).isAir()
                 || !level.getBlockState(feet.above()).isAir()
                 || !level.getBlockState(floor).entityCanStandOnFace(level, floor, enderman, Direction.UP)) {
                 continue;
             }
 
-            AABB destinationBox = currentBox.move(x - enderman.getX(), y - enderman.getY(), z - enderman.getZ());
-            if (level.noCollision(enderman, destinationBox)) {
+            if (level.noCollision(enderman, destinationBox) && !level.containsAnyLiquid(destinationBox)) {
                 return new Vec3(x, y, z);
             }
         }

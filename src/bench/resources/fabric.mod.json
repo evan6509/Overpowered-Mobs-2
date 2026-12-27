@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "opmbench",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": { "fabric-gametest": ["com.overpoweredmobs.bench.ServerBench"] },
+  "depends": { "fabric-api": "*" }
+}

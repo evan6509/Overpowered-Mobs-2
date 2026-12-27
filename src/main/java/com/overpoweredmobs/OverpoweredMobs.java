@@ -232,6 +232,7 @@ public class OverpoweredMobs implements ModInitializer {
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
             BossBarManager.onPlayerDisconnect(oldPlayer)
         );
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> ChunkPathTypes.invalidateAll());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> BossBarManager.clear());
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {

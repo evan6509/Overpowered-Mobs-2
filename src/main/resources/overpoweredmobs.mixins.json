@@ -27,7 +27,12 @@
         "WardenSensorMixin",
         "WardenEventDispatchMixin",
         "LargeFireballAccessor",
-        "CreeperAccessor"
+        "CreeperAccessor",
+        "LevelChunkPathTypesMixin",
+        "PathNavigationRegionAccessor",
+        "PathfindingContextMixin",
+        "WalkNodeEvaluatorInvoker",
+        "WalkNodeEvaluatorMixin"
     ],
     "client": [
         "client.CavalryRiderRendererMixin"

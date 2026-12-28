@@ -1,6 +1,6 @@
 # Overpowered Mobs
 
-A Fabric mod for Minecraft 26.2 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more — all using only vanilla items for full client compatibility.
+A Fabric mod for Minecraft 26.2, 26.3, 26.4, and 26.4.1 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more. It uses vanilla items for client compatibility.
 
 Fabric is the only supported platform. The experimental Paper port is discontinued and will receive no updates or testing.
 
@@ -169,29 +169,43 @@ Drops remain dynamic: monster loot-table drops are multiplied by 1.2× without a
 
 ## Downloads
 
-Download the installable Fabric JAR from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases/latest).
+Choose the Fabric JAR matching your exact Minecraft version from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases). Install only one Overpowered Mobs JAR. If your target has no published asset yet, build it locally.
 
-Changes are developed on `codex/development` and reviewed in a PR into `main`. Every successful push to `main` automatically publishes a new patch version and its JAR. Development pushes, PRs, and manual workflow runs only build and verify the mod.
+Changes are developed on `codex/development` and reviewed in a PR into `main`. Every successful push to `main` publishes a patch release with one verified JAR per Minecraft version. Development pushes, PRs, and manual workflow runs only build and verify the mod.
 
 Release numbering follows GitHub release history; `mod_version` in `gradle.properties` sets the local version and can request a higher release version. For custom release notes, add `.github/release-notes/v<version>.md`; otherwise, notes list the commits since the previous version.
 
 ## Build
 
+Use Java 25. Running `./gradlew build` keeps the original Minecraft 26.2 default. Select a different target with `-Pminecraft_version`. The matching Fabric dependencies come from `versions/<minecraft>.properties`.
+
 ```bash
-./gradlew build
+./gradlew build -Pminecraft_version=26.3
+./gradlew build -Pminecraft_version=26.4
+./gradlew build -Pminecraft_version=26.4.1
 ```
 
-Output: `build/libs/overpoweredmobs-<version>+mc26.2-b<build_number>.jar`
+Installable JARs appear in `build/libs/overpoweredmobs-<version>+mc<minecraft>-b<build_number>.jar`. The build number is the Git commit count. The `-sources.jar` files contain source code only.
 
-The JAR includes a build number from the git commit count. To deploy it to a local test server and remove older Overpowered Mobs JARs there, run:
+To run the packaged mod in an isolated Fabric GameTest world, use the smoke test. It checks permissions, sword delivery, config reload, cavalry, and mob behavior. Its world and config stay under `build/smoke-run/<minecraft>`.
 
 ```bash
-./gradlew deployToTestServer -PtestServerModsDir="/path/to/server/mods"
+./gradlew runBench -Pbench -PbenchSmoke -Pminecraft_version=26.3
+```
+
+To deploy to a local test server and remove older Overpowered Mobs JARs there, specify the target version and the server's mods directory.
+
+```bash
+./gradlew deployToTestServer -Pminecraft_version=26.3 -PtestServerModsDir="/path/to/server/mods"
 ```
 
 ## Requirements
 
-- Minecraft 26.2
-- Fabric Loader 0.19.3+
-- Fabric API 0.154.2+
-- Java 25
+All builds require Java 25. Use the Fabric API build for your Minecraft version.
+
+| Minecraft | Minimum Fabric Loader | Fabric API used for the build |
+|---|---|---|
+| 26.2 | 0.19.3 | 0.154.2+26.2 |
+| 26.3 | 0.20.1 | 0.170.0+26.3 |
+| 26.4 | 0.20.1 | 0.169.4+26.4 |
+| 26.4.1 | 0.20.1 | 0.170.1+26.4.1 |

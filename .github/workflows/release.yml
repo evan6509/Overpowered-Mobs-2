@@ -70,18 +70,26 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Build Fabric mod
-        run: ./gradlew --no-daemon clean build
+      - name: Build and test each Fabric target
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --max-workers=2 clean
+          for target in versions/*.properties; do
+            minecraft=$(basename "$target" .properties)
+            ./gradlew --no-daemon --max-workers=2 -Pminecraft_version="$minecraft" build runBench -Pbench -PbenchSmoke
+          done
 
-      - name: Verify installable JAR
-        id: jar
-        run: python3 scripts/verify_mod_jar.py
+      - name: Verify installable JARs
+        run: python3 scripts/verify_mod_jar.py --all
 
-      - name: Upload installable JAR
+      - name: Upload installable JARs
         uses: actions/upload-artifact@v4
         with:
           name: fabric-mod
-          path: ${{ steps.jar.outputs.jar }}
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 30
 
@@ -106,8 +114,8 @@ jobs:
           name: fabric-mod
           path: release
 
-      - name: Verify downloaded JAR
-        run: python3 scripts/verify_mod_jar.py release
+      - name: Verify downloaded JARs
+        run: python3 scripts/verify_mod_jar.py --all release
 
       - name: Publish and verify release
         shell: bash
@@ -149,29 +157,32 @@ jobs:
             fi
           fi
           jars=(release/*.jar)
-          jar="${jars[0]}"
-          python3 - "$jar" >> "$notes" <<'PY'
+          python3 - "${jars[@]}" >> "$notes" <<'PY'
           import json
           import sys
           from zipfile import ZipFile
-          with ZipFile(sys.argv[1]) as jar:
-              depends = json.loads(jar.read('fabric.mod.json'))['depends']
-          print('\nFabric only. Requirements: ' + ', '.join(
-              f'{name} {depends[key]}' for key, name in (
+          print('\n## Fabric requirements\n')
+          for path in sys.argv[1:]:
+              with ZipFile(path) as jar:
+                  depends = json.loads(jar.read('fabric.mod.json'))['depends']
+              print('- ' + ', '.join(f'{name} {depends[key]}' for key, name in (
                   ('minecraft', 'Minecraft'), ('fabricloader', 'Fabric Loader'),
-                  ('fabric-api', 'Fabric API'), ('java', 'Java'))) + '.')
+                  ('fabric-api', 'Fabric API'), ('java', 'Java'))))
           PY
           if [ "$draft" = missing ]; then
-            gh release create "$RELEASE_TAG" "$jar" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$RELEASE_TAG" "${jars[@]}" --repo "$GITHUB_REPOSITORY" \
               --title "Overpowered Mobs $OPM_VERSION" --notes-file "$notes" --target "$GITHUB_SHA" --draft
           else
-            gh release upload "$RELEASE_TAG" "$jar" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$RELEASE_TAG" "${jars[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
           fi
-          # Publish only after checking that GitHub serves the exact built JAR.
+          # Publish only after checking every target against the exact built JAR.
           verification_dir=$(mktemp -d)
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$jar")" --dir "$verification_dir"
-          cmp "$jar" "$verification_dir/$(basename "$jar")"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.jar' --dir "$verification_dir"
+          python3 scripts/verify_mod_jar.py --all "$verification_dir"
+          for jar in "${jars[@]}"; do
+            cmp "$jar" "$verification_dir/$(basename "$jar")"
+          done
           # Refresh after upload: retrying an older draft must not replace a newer Latest release.
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/latest-releases.json"
           latest=$(python3 scripts/release_version.py "$RUNNER_TEMP/latest-releases.json" --latest-for "$OPM_VERSION")

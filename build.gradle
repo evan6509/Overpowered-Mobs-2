@@ -132,7 +132,9 @@ if (project.hasProperty("bench")) {
             bench {
                 server()
                 source sourceSets.bench
-                runDir "build/bench-run/${minecraftVersion}"
+                def smoke = project.hasProperty("benchSmoke")
+                runDir "build/${smoke ? 'smoke' : 'bench'}-run/${minecraftVersion}"
+                if (smoke) property "opm.bench.smoke", "true"
                 property "fabric-api.gametest"
                 property "fabric-api.gametest.filter", "opmbench:*"
                 ["mobs", "kinds", "mode", "reach", "warmup", "measure", "micro", "verify"].each { name ->

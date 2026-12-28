@@ -71,6 +71,10 @@ public final class ServerBench {
         level.getGameRules().set(GameRules.SPAWN_MOBS, false, level.getServer());
         buildArena();
         addPlayer();
+        if (Boolean.getBoolean("opm.bench.smoke")) {
+            test.runAfterDelay(100, () -> GameplayCheck.run(test, player, center));
+            return;
+        }
         ServerTickEvents.START_SERVER_TICK.register(s -> before());
         ServerTickEvents.END_SERVER_TICK.register(s -> after());
         tick = 0;

@@ -1,0 +1,67 @@
+package com.overpoweredmobs.bench;
+
+import com.overpoweredmobs.EndermanTeleportStrikeGoal;
+import com.overpoweredmobs.OverpoweredMobs;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+
+/** Runs in an isolated GameTest world with its own config and simulated server player. */
+final class GameplayCheck {
+    private GameplayCheck() {}
+
+    static void run(GameTestHelper test, ServerPlayer player, BlockPos center) {
+        var level = test.getLevel();
+        var commands = level.getServer().getCommands();
+        var source = player.createCommandSourceStack();
+        var admin = source.withPermission(PermissionSet.ALL_PERMISSIONS);
+        var inventory = player.getInventory();
+        commands.performPrefixedCommand(source.withPermission(PermissionSet.NO_PERMISSIONS), "opm testsword");
+        test.assertTrue(!inventory.contains(s -> s.is(Items.NETHERITE_SWORD)), "Unprivileged /opm succeeded");
+        commands.performPrefixedCommand(admin, "opm testsword");
+        test.assertTrue(inventory.contains(s -> s.is(Items.NETHERITE_SWORD)), "Missing test sword");
+        for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) {
+            inventory.setItem(i, new ItemStack(Items.STONE));
+        }
+        commands.performPrefixedCommand(admin, "opm testsword");
+        var drops = level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(3),
+            item -> item.getItem().is(Items.NETHERITE_SWORD) && !item.hasPickUpDelay());
+        test.assertTrue(drops.size() == 1, "Expected one immediately collectible sword for a full inventory");
+
+        commands.performPrefixedCommand(admin, "opm set zombie health 2.75");
+        commands.performPrefixedCommand(admin, "opm reload");
+        commands.performPrefixedCommand(admin.withPosition(Vec3.atBottomCenterOf(center.offset(2, 1, 0))),
+            "opm cavalry skeleton chicken");
+        test.assertTrue(level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(6),
+            mob -> mob.entityTags().contains(OverpoweredMobs.CAVALRY_MOUNT_TAG)
+                && mob.getFirstPassenger() instanceof Mob).size() == 1, "Missing cavalry pair");
+
+        Mob zombie = spawn(test, "zombie", 0);
+        Mob enderman = spawn(test, "enderman", 1);
+        Creeper creeper = (Creeper) spawn(test, "creeper", 2);
+        test.runAfterDelay(5, () -> {
+            test.assertTrue(zombie.getMaxHealth() >= 55 && zombie.getMainHandItem().isEnchanted(),
+                "Zombie did not receive configured health and enchanted gear");
+            test.assertTrue(!enderman.isSensitiveToWater() && enderman.getGoalSelector().getAvailableGoals()
+                .stream().anyMatch(goal -> goal.getGoal() instanceof EndermanTeleportStrikeGoal),
+                "Enderman water immunity or teleport goal missing");
+            test.assertTrue(creeper.isPowered() && creeper.entityTags().contains(OverpoweredMobs.BOOSTED_TAG),
+                "Creeper did not receive its boost and charge");
+            test.succeed();
+        });
+    }
+
+    private static Mob spawn(GameTestHelper test, String kind, int index) {
+        Mob mob = ServerBench.create("minecraft:" + kind, index);
+        mob.addTag(OverpoweredMobs.STRONGHOLD_BOOST_TAG);
+        test.assertTrue(test.getLevel().addFreshEntity(mob), "Failed to spawn " + kind);
+        return mob;
+    }
+}

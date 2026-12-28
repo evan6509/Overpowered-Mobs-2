@@ -1,6 +1,6 @@
 plugins {
     id "maven-publish"
-    id "net.fabricmc.fabric-loom" version "1.17.14"
+    id "net.fabricmc.fabric-loom" version "${loom_version}"
 }
 
 def getGitCommitCount() {
@@ -13,11 +13,19 @@ def releaseModVersion = providers.environmentVariable("OPM_VERSION").getOrElse(p
 if (!(releaseModVersion ==~ /(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)/)) {
     throw new GradleException("Mod version must be a number such as 0.3.3")
 }
-version = releaseModVersion + "+mc" + project.minecraft_version + "-b" + getGitCommitCount()
+def minecraftVersion = project.minecraft_version
+def targetFile = file("versions/${minecraftVersion}.properties")
+if (!(minecraftVersion ==~ /\d+\.\d+(?:\.\d+)?/) || !targetFile.isFile()) {
+    throw new GradleException("Unsupported Minecraft version ${minecraftVersion}. See versions/ for available targets.")
+}
+def target = new Properties()
+targetFile.withInputStream { target.load(it) }
+if (!target.fabric_version.endsWith("+${minecraftVersion}")) {
+    throw new GradleException("Fabric API ${target.fabric_version} does not match Minecraft ${minecraftVersion}")
+}
+version = releaseModVersion + "+mc" + minecraftVersion + "-b" + getGitCommitCount()
 group = project.maven_group
 
-def resourceModVersion = releaseModVersion
-def minecraftDependency = project.minecraft_dependency
 def archiveBaseName = project.archives_base_name
 def testServerModsDir = providers.gradleProperty("testServerModsDir")
 
@@ -30,17 +38,24 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    implementation "net.fabricmc:fabric-loader:${target.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${target.fabric_version}"
 }
 
+sourceSets.main.java.srcDir(minecraftVersion == "26.2" ? "src/mc26.2/java" : "src/mc26.3plus/java")
+
 processResources {
-    inputs.property "version", resourceModVersion
+    def metadata = [
+        version: releaseModVersion,
+        minecraft_version: minecraftVersion,
+        loader_version: target.loader_version,
+        fabric_version: target.fabric_version.split(/\+/)[0]
+    ]
+    inputs.properties metadata
     filteringCharset = "UTF-8"
     filesMatching("fabric.mod.json") {
-        expand "version": resourceModVersion,
-               "minecraft_dependency": minecraftDependency
+        expand metadata
     }
 }
 
@@ -116,7 +131,7 @@ if (project.hasProperty("bench")) {
             bench {
                 server()
                 source sourceSets.bench
-                runDir "build/bench-run"
+                runDir "build/bench-run/${minecraftVersion}"
                 property "fabric-api.gametest"
                 property "fabric-api.gametest.filter", "opmbench:*"
                 ["mobs", "kinds", "mode", "reach", "warmup", "measure", "micro", "verify"].each { name ->

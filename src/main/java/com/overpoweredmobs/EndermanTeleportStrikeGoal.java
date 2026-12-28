@@ -8,7 +8,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.particles.ParticleTypes;
@@ -21,10 +21,10 @@ public class EndermanTeleportStrikeGoal extends Goal {
     private static final double LANDING_MAX_RANGE = 2.5;
     private static final double STRIKE_RANGE = 3.5;
 
-    private final EnderMan enderman;
+    private final Monster enderman;
     private long nextStrikeTick;
 
-    public EndermanTeleportStrikeGoal(EnderMan enderman) {
+    public EndermanTeleportStrikeGoal(Monster enderman) {
         this.enderman = enderman;
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }

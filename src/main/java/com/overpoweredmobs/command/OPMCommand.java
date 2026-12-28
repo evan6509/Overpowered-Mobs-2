@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.overpoweredmobs.MinecraftCompat;
 import com.overpoweredmobs.OverpoweredMobs;
 import com.overpoweredmobs.OverpoweredMobsLogger;
 import com.overpoweredmobs.CavalryHelper;
@@ -205,7 +206,7 @@ public class OPMCommand {
             return 1;
         }
 
-        ItemEntity droppedSword = player.drop(sword, false);
+        ItemEntity droppedSword = MinecraftCompat.dropGift(player, sword);
         if (droppedSword == null) {
             ctx.getSource().sendFailure(Component.literal("Could not give you an OPM Test Sword"));
             return 0;

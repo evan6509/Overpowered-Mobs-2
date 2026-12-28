@@ -117,24 +117,26 @@ publishing {
 
 // Opt-in server benchmark: ./gradlew runBench -Pbench [-PbenchMobs=100] [-PbenchMode=boosted|natural|horde] [-PbenchVanilla] [-PbenchJfr=<file>]
 if (project.hasProperty("bench")) {
+    def smoke = project.hasProperty("benchSmoke")
+    def modJar = tasks.named("jar")
     sourceSets {
         bench {
             compileClasspath += main.compileClasspath + main.output
-            runtimeClasspath += main.runtimeClasspath + main.output
+            // Smoke tests must load the packaged mod, including its expanded metadata.
+            runtimeClasspath += smoke ? (main.runtimeClasspath - main.output) + files(modJar) : main.runtimeClasspath
         }
     }
     loom {
         mods {
-            "overpoweredmobs" { sourceSet sourceSets.main }
+            if (!smoke) "overpoweredmobs" { sourceSet sourceSets.main }
             "opmbench" { sourceSet sourceSets.bench }
         }
         runs {
             bench {
                 server()
                 source sourceSets.bench
-                def smoke = project.hasProperty("benchSmoke")
                 runDir "build/${smoke ? 'smoke' : 'bench'}-run/${minecraftVersion}"
-                if (smoke) property "opm.bench.smoke", "true"
+                if (smoke) property "opm.bench.jar", modJar.get().archiveFile.get().asFile.absolutePath
                 property "fabric-api.gametest"
                 property "fabric-api.gametest.filter", "opmbench:*"
                 ["mobs", "kinds", "mode", "reach", "warmup", "measure", "micro", "verify"].each { name ->

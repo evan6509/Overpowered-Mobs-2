@@ -2,6 +2,7 @@ package com.overpoweredmobs.bench;
 
 import com.overpoweredmobs.EndermanTeleportStrikeGoal;
 import com.overpoweredmobs.OverpoweredMobs;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,16 +14,27 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
+import java.nio.file.Path;
+import java.util.List;
+
 /** Runs in an isolated GameTest world with its own config and simulated server player. */
 final class GameplayCheck {
     private GameplayCheck() {}
 
     static void run(GameTestHelper test, ServerPlayer player, BlockPos center) {
+        var origin = FabricLoader.getInstance().getModContainer(OverpoweredMobs.MOD_ID).orElseThrow().getOrigin();
+        test.assertTrue(origin.getPaths().equals(List.of(Path.of(System.getProperty("opm.bench.jar")))),
+            "Expected the installable JAR, found " + origin.getPaths());
         var level = test.getLevel();
+        // GameTest saves the arena on shutdown. Isolate retries from earlier drops and riders.
+        for (var entity : level.getAllEntities()) {
+            if (entity instanceof Mob || entity instanceof ItemEntity) entity.discard();
+        }
         var commands = level.getServer().getCommands();
         var source = player.createCommandSourceStack();
         var admin = source.withPermission(PermissionSet.ALL_PERMISSIONS);
         var inventory = player.getInventory();
+        inventory.clearContent();
         commands.performPrefixedCommand(source.withPermission(PermissionSet.NO_PERMISSIONS), "opm testsword");
         test.assertTrue(!inventory.contains(s -> s.is(Items.NETHERITE_SWORD)), "Unprivileged /opm succeeded");
         commands.performPrefixedCommand(admin, "opm testsword");

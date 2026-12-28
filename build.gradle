@@ -44,6 +44,7 @@ dependencies {
 }
 
 sourceSets.main.java.srcDir(minecraftVersion == "26.2" ? "src/mc26.2/java" : "src/mc26.3plus/java")
+sourceSets.main.java.srcDir(minecraftVersion in ["26.2", "26.3"] ? "src/pre26.4/java" : "src/mc26.4plus/java")
 
 processResources {
     def metadata = [

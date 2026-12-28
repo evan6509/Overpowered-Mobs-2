@@ -50,9 +50,9 @@ public class OPMCommand {
         dispatcher.register(Commands.literal("opm")
             .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_MODERATOR)))
             .then(Commands.literal("set")
-                .then(Commands.argument("mob", StringArgumentType.word())
-                    .then(Commands.argument("attribute", StringArgumentType.word())
-                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 100.0))
+                .then(Commands.argument("mob", CommandArguments.word())
+                    .then(Commands.argument("attribute", CommandArguments.word())
+                        .then(Commands.argument("value", CommandArguments.doubleArg(0.0, 100.0))
                             .executes(OPMCommand::executeSet)))))
             .then(Commands.literal("reload")
                 .executes(OPMCommand::executeReload))
@@ -65,8 +65,8 @@ public class OPMCommand {
             .then(Commands.literal("testsword")
                 .executes(OPMCommand::executeTestSword))
             .then(Commands.literal("cavalry")
-                .then(Commands.argument("rider", StringArgumentType.word())
-                    .then(Commands.argument("mount", StringArgumentType.word())
+                .then(Commands.argument("rider", CommandArguments.word())
+                    .then(Commands.argument("mount", CommandArguments.word())
                         .executes(OPMCommand::executeCavalry))))
         );
     }

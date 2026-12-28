@@ -21,7 +21,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
@@ -67,7 +66,7 @@ public final class ServerBench {
         level = test.getLevel();
         // Fixed place and seeds: with no behaviour change, two runs must end in the same state.
         // The flat GameTest surface moved up in 26.3. Keep the arena in open air.
-        center = new BlockPos(8, level.getHeight(Heightmap.Types.WORLD_SURFACE, 8, 8) + 25, 8);
+        center = new BlockPos(8, test.absolutePos(BlockPos.ZERO).getY() + 24, 8);
         // The arena is dark: without this, natural spawns would add an unknown number of mobs.
         level.getGameRules().set(GameRules.SPAWN_MOBS, false, level.getServer());
         buildArena();

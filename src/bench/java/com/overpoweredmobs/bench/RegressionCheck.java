@@ -1,0 +1,350 @@
+package com.overpoweredmobs.bench;
+
+import com.google.gson.Gson;
+import com.overpoweredmobs.CavalryAIGoal;
+import com.overpoweredmobs.CavalryHelper;
+import com.overpoweredmobs.DistanceSpeedGoal;
+import com.overpoweredmobs.EndermanTeleportStrikeGoal;
+import com.overpoweredmobs.EquipmentHelper;
+import com.overpoweredmobs.MobSpawnHelper;
+import com.overpoweredmobs.OverpoweredMobs;
+import com.overpoweredmobs.PinataLifetime;
+import com.overpoweredmobs.config.OverpoweredConfig;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.ConversionParams;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.RangedBowAttackGoal;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.animal.equine.SkeletonHorse;
+import net.minecraft.world.entity.animal.rabbit.Rabbit;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Ghast;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.monster.piglin.PiglinAi;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.phys.Vec3;
+
+/** Drive actual transformed goals synchronously in the disposable packaged-JAR arena. */
+final class RegressionCheck {
+    private final GameTestHelper test;
+    private final ServerPlayer player;
+    private final ServerLevel level;
+    private final BlockPos center;
+
+    private RegressionCheck(GameTestHelper test, ServerPlayer player, BlockPos center) {
+        this.test = test;
+        this.player = player;
+        this.level = test.getLevel();
+        this.center = center;
+    }
+
+    static void run(GameTestHelper test, ServerPlayer player, BlockPos center) {
+        var saved = OverpoweredMobs.getConfig();
+        try {
+            var checks = new RegressionCheck(test, player, center);
+            checks.persistence();
+            checks.distanceSpeed();
+            checks.piglins();
+            checks.horsemen();
+            checks.endermen();
+            checks.ghasts();
+            checks.vibrations();
+            boolean rejected = false;
+            try {
+                PathTypeCheck.requireMatch(center, PathType.OPEN, PathType.BLOCKED);
+            } catch (IllegalStateException expected) {
+                rejected = true;
+            }
+            test.assertTrue(rejected, "Path verifier accepted a deliberate mismatch");
+            System.out.println("OPM regression checks passed");
+        } finally {
+            OverpoweredMobs.setConfig(saved);
+        }
+    }
+
+    private static void config(String json) {
+        OverpoweredMobs.setConfig(new Gson().fromJson(json, OverpoweredConfig.class));
+    }
+
+    private void persistence() {
+        config("{\"testMode\":true}");
+        Mob full = ServerBench.create("zombie", 1);
+        for (int i = 0; i < Entity.MAX_ENTITY_TAG_COUNT; i++) full.addTag("t" + i);
+        full.setHealth(2);
+        for (int i = 0; i < 5; i++) MobSpawnHelper.initialize(full, level);
+        test.assertTrue(full.getHealth() == 2 && full.getMainHandItem().isEmpty() && !full.isPassenger(),
+            "Saturated tags caused repeated initialization");
+
+        for (boolean named : new boolean[]{false, true}) {
+            Mob zombie = ServerBench.create("zombie_villager", 2);
+            if (named) zombie.setCustomName(Component.literal("Saved name"));
+            zombie.addTag("keep");
+            OverpoweredMobs.applyBoosts(zombie);
+            OverpoweredMobs.applyElite(zombie);
+            var villager = zombie.convertTo(EntityTypes.VILLAGER, ConversionParams.single(zombie, false, false), v -> {});
+            test.assertTrue(villager != null && villager.entityTags().equals(java.util.Set.of("keep"))
+                && (named ? Component.literal("Saved name").equals(villager.getCustomName()) : !villager.hasCustomName()),
+                "Cure leaked combat state or lost player data");
+            var reloaded = EntityTypes.VILLAGER.create(level, EntitySpawnReason.LOAD);
+            reloaded.restoreFrom(villager);
+            villager.discard();
+            test.assertTrue(reloaded.entityTags().equals(java.util.Set.of("keep")), "Cured tags changed on reload");
+        }
+
+        Mob baby = ServerBench.create("zombie", 1);
+        baby.addTag(OverpoweredMobs.PINATA_TAG);
+        baby.addTag(OverpoweredMobs.HORDE_TAG);
+        ((PinataLifetime) baby).opm$setPinataAgeTicks(598);
+        var drowned = baby.convertTo(EntityTypes.DROWNED, ConversionParams.single(baby, false, false), d -> {});
+        Mob restored = EntityTypes.DROWNED.create(level, EntitySpawnReason.LOAD);
+        restored.restoreFrom(drowned);
+        drowned.discard();
+        restored.setNoAi(true);
+        restored.tick();
+        test.assertTrue(!restored.isRemoved() && ((PinataLifetime) restored).opm$getPinataAgeTicks() == 599,
+            "Conversion/save lost piñata age");
+        restored.tick();
+        test.assertTrue(restored.isRemoved(), "Piñata survived 600 active ticks");
+
+        Rabbit parent = (Rabbit) ServerBench.create("rabbit", 1);
+        Rabbit child = parent.getBreedOffspring(level, parent);
+        child.aiStep();
+        int goals = child.getGoalSelector().getAvailableGoals().size();
+        child.aiStep();
+        test.assertTrue(child.getVariant() == Rabbit.Variant.EVIL && child.getGoalSelector().getAvailableGoals().size() == goals,
+            "Bred rabbit missing or duplicating combat goals");
+    }
+
+    private void distanceSpeed() {
+        config("{}");
+        Mob mob = ServerBench.create("zombie", 1);
+        mob.setPos(player.position().add(12, 0, 0));
+        var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        var goal = new DistanceSpeedGoal(mob);
+        for (int i = 0; i < 250; i++) {
+            mob.tickCount++;
+            goal.tick();
+        }
+        double far = speed.getValue();
+        mob.getAttributes().getAttributesToSync().clear();
+        for (int i = 0; i < 50; i++) {
+            mob.tickCount++;
+            goal.tick();
+        }
+        test.assertTrue(!mob.getAttributes().getAttributesToSync().contains(speed), "Steady speed still generated updates");
+        mob.setPos(player.position());
+        mob.tickCount++;
+        goal.tick();
+        test.assertTrue(speed.getValue() < far, "Speed did not react to a closer player");
+        config("{\"enableDistanceSpeed\":false}");
+        test.assertTrue(!goal.canContinueToUse(), "Distance goal ignored disable");
+        goal.stop();
+        test.assertTrue(!speed.hasModifier(Identifier.fromNamespaceAndPath("overpoweredmobs", "distance_speed")),
+            "Speed modifier survived stop");
+    }
+
+    private static final class PiglinBehavior extends PiglinAi {
+        static void finish(ServerLevel level, Piglin piglin) {
+            stopHoldingOffHandItem(level, piglin, true);
+        }
+    }
+
+    private void piglins() {
+        config("{\"testMode\":true}");
+        for (boolean baby : new boolean[]{false, true}) {
+            Piglin piglin = (Piglin) ServerBench.create("piglin", 2);
+            piglin.setBaby(baby);
+            OverpoweredMobs.applyBoosts(piglin);
+            EquipmentHelper.equipOPGear(piglin, level.registryAccess());
+            PiglinBehavior.finish(level, piglin);
+            test.assertTrue(piglin.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                && piglin.getMainHandItem().is(Items.NETHERITE_SWORD), "Piglin lost protected gear");
+            piglin.hurtServer(level, piglin.damageSources().generic(), 10000);
+            test.assertTrue(piglin.isAlive() && piglin.getOffhandItem().isEmpty(), "Piglin second life failed");
+            if (baby) {
+                piglin.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.GOLD_INGOT));
+                PiglinBehavior.finish(level, piglin);
+                test.assertTrue(piglin.getMainHandItem().is(Items.NETHERITE_SWORD) && piglin.getOffhandItem().isEmpty(),
+                    "Baby threw away its weapon after admiring gold");
+            }
+        }
+        config("{\"enableTotemSecondLife\":false,\"shieldChance\":1}");
+        Piglin adult = (Piglin) ServerBench.create("piglin", 2);
+        OverpoweredMobs.applyBoosts(adult);
+        EquipmentHelper.equipOPGear(adult, level.registryAccess());
+        test.assertTrue(adult.getOffhandItem().is(Items.SHIELD), "Shield fixture missing");
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLD_INGOT));
+        PiglinAi.mobInteract(level, adult, player, InteractionHand.MAIN_HAND);
+        test.assertTrue(adult.getOffhandItem().is(Items.GOLD_INGOT)
+            && level.getEntitiesOfClass(ItemEntity.class, adult.getBoundingBox().inflate(4),
+            drop -> drop.getItem().is(Items.SHIELD) || drop.getItem().is(Items.NETHERITE_SWORD)).isEmpty(),
+            "Barter or admiration released protected equipment");
+    }
+
+    private void horsemen() {
+        config("{\"testMode\":true}");
+        var rider = EntityTypes.SKELETON.create(level, EntitySpawnReason.NATURAL);
+        rider.setPos(Vec3.atBottomCenterOf(center.offset(-2, 2, 0)));
+        MobSpawnHelper.initialize(rider, level);
+        test.assertTrue(rider.getVehicle() instanceof SkeletonHorse && !rider.requiresCustomPersistence(),
+            "Generated horseman was excluded from the cap");
+        SkeletonHorse horse = (SkeletonHorse) rider.getVehicle();
+        rider.setTarget(player);
+        WrappedGoal cavalry = horse.getGoalSelector().getAvailableGoals().stream()
+            .filter(g -> g.getGoal() instanceof CavalryAIGoal).findFirst().orElseThrow();
+        cavalry.start();
+        cavalry.tick();
+        test.assertTrue(horse.getTargetUnchecked() == player, "Mount did not acquire target");
+
+        WrappedGoal bow = rider.getGoalSelector().getAvailableGoals().stream()
+            .filter(g -> g.getGoal() instanceof RangedBowAttackGoal).findFirst().orElseThrow();
+        rider.setOnGround(true);
+        bow.start();
+        for (int i = 0; i < 12; i++) {
+            bow.tick();
+            test.assertTrue(rider.getNavigation().getPath() == null, "Mounted archer pathfinding was not suppressed");
+        }
+        bow.stop();
+        rider.stopRiding();
+        CavalryHelper.tick(horse);
+        test.assertTrue(horse.getTargetUnchecked() == null && !horse.getGoalSelector().getAvailableGoals().contains(cavalry),
+            "Dismount left stale rider or target");
+
+        var copy = EntityTypes.SKELETON_HORSE.create(level, EntitySpawnReason.LOAD);
+        copy.restoreFrom(horse);
+        copy.setPos(player.position().add(160, 0, 0));
+        copy.checkDespawn();
+        test.assertTrue(copy.isRemoved(), "Unclaimed saved mount survived despawn distance");
+        horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        CavalryHelper.tick(horse);
+        horse.setItemSlot(EquipmentSlot.SADDLE, ItemStack.EMPTY);
+        horse.setPos(player.position().add(160, 0, 0));
+        horse.checkDespawn();
+        test.assertTrue(!horse.isRemoved(), "Claimed horse was discarded");
+        horse.discard();
+
+        rider.setNoAi(true);
+        rider.setNoGravity(true);
+        rider.setPos(player.position().add(6, 2, 0));
+        rider.setTarget(player);
+        bow.start();
+        int shots = 0;
+        int last = 0;
+        for (int tick = 1; tick <= 150 && shots < 3; tick++) {
+            rider.tick();
+            bow.tick();
+            for (var arrow : level.getEntitiesOfClass(Arrow.class, rider.getBoundingBox().inflate(3))) {
+                arrow.discard();
+                if (shots > 0) {
+                    int vanilla = level.getDifficulty() == net.minecraft.world.Difficulty.HARD ? 40 : 60;
+                    int expected = shots == 1 ? Math.max(21, vanilla / 2) : vanilla;
+                    test.assertTrue(tick - last == expected, "Bow interval " + (tick - last) + " expected " + expected);
+                }
+                if (++shots == 1) config("{\"rangedAttackSpeedMultiplier\":1}");
+                last = tick;
+            }
+        }
+        test.assertTrue(shots == 3, "Archer did not fire after dismount");
+        bow.stop();
+    }
+
+    private void endermen() {
+        config("{\"enableEndermanTeleportStrike\":false}");
+        Mob enderman = ServerBench.create("enderman", 1);
+        enderman.addTag(OverpoweredMobs.HORDE_TAG);
+        enderman.setPos(player.position().add(-5, 0, 0));
+        player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.CARVED_PUMPKIN));
+        enderman.getRandom().setSeed(7);
+        for (int tick = 0; tick < 100 && enderman.getTarget() == null; tick++) enderman.tick();
+        test.assertTrue(enderman.getTarget() == player, "Automatic target missing");
+        enderman.tick();
+        test.assertTrue(!((NeutralMob) enderman).isAngry(), "Automatic target became persistent anger");
+        config("{\"enableAngryEndermen\":false}");
+        for (int i = 0; i < 20; i++) enderman.tick();
+        test.assertTrue(enderman.getTargetUnchecked() == null, "Enderman stayed hostile after disable");
+
+        var strike = (EndermanTeleportStrikeGoal) enderman.getGoalSelector().getAvailableGoals().stream()
+            .map(WrappedGoal::getGoal).filter(EndermanTeleportStrikeGoal.class::isInstance).findFirst().orElseThrow();
+        var other = EntityTypes.ZOMBIE.create(level.getServer().getLevel(Level.NETHER), EntitySpawnReason.COMMAND);
+        other.setPos(enderman.position().add(6, 0, 0));
+        enderman.setTarget(other);
+        test.assertTrue(!strike.canUse(), "Cross-dimension strike allowed");
+        strike.start();
+        enderman.setPos(player.position().add(-6, 0, 0));
+        enderman.setTarget(player);
+        test.assertTrue(strike.canUse(), "Cross-dimension target consumed cooldown");
+        enderman.setLastHurtByMob(player);
+        enderman.tick();
+        test.assertTrue(((NeutralMob) enderman).isAngry(), "Genuine provocation was suppressed");
+        player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+    }
+
+    private void ghasts() {
+        Ghast ghast = (Ghast) ServerBench.create("ghast", 4);
+        ghast.addTag(OverpoweredMobs.BOOSTED_TAG);
+        ghast.setPos(player.position().add(6, 1, 0));
+        ghast.setTarget(player);
+        ghast.setSilent(true);
+        WrappedGoal shoot = ghast.getGoalSelector().getAvailableGoals().stream()
+            .filter(g -> g.getGoal().getClass().getSimpleName().equals("GhastShootFireballGoal")).findFirst().orElseThrow();
+        for (double speed : new double[]{0.1, 0.5, 1, 2, 3, 4, 10, 20, 100}) {
+            config("{\"rangedAttackSpeedMultiplier\":" + speed + "}");
+            int interval = (int) (60 / Math.min(speed, 30));
+            int last = 0;
+            int shots = 0;
+            boolean warned = false;
+            shoot.start();
+            for (int tick = 1; tick <= 3 * interval && shots < 3; tick++) {
+                shoot.tick();
+                warned |= ghast.isCharging();
+                for (var ball : level.getEntitiesOfClass(LargeFireball.class, ghast.getBoundingBox().inflate(8))) {
+                    ball.discard();
+                    test.assertTrue(warned && (shots == 0 || tick - last == interval),
+                        "Ghast " + speed + " interval " + (tick - last) + " or missing telegraph");
+                    warned = false;
+                    last = tick;
+                    shots++;
+                }
+            }
+            shoot.stop();
+            test.assertTrue(shots == 3 && !ghast.isCharging(), "Ghast cadence failed at " + speed);
+        }
+    }
+
+    private void vibrations() {
+        config("{}");
+        var warden = EntityTypes.WARDEN.create(level, EntitySpawnReason.COMMAND);
+        warden.addTag(OverpoweredMobs.BOOSTED_TAG);
+        warden.setPos(Vec3.atBottomCenterOf(center.offset(25, 1, 25)));
+        test.assertTrue(level.addFreshEntity(warden), "Warden fixture missing");
+        var advancement = level.getServer().getAdvancements().get(Identifier.withDefaultNamespace("adventure/avoid_vibration"));
+        var progress = player.getAdvancements();
+        progress.revoke(advancement, "avoid_vibration");
+        player.setShiftKeyDown(true);
+        level.gameEvent(player, GameEvent.STEP, center.above());
+        test.assertTrue(!progress.getOrStartProgress(advancement).isDone(), "Out-of-range vibration awarded advancement");
+        warden.setPos(Vec3.atBottomCenterOf(center.offset(25, 1, 0)));
+        level.gameEvent(player, GameEvent.STEP, center.above());
+        test.assertTrue(progress.getOrStartProgress(advancement).isDone(), "Extended listener did not validate in-range event");
+        player.setShiftKeyDown(false);
+        warden.discard();
+    }
+}

@@ -1,6 +1,8 @@
 package com.overpoweredmobs.bench;
 
 import com.mojang.authlib.GameProfile;
+import com.overpoweredmobs.OverpoweredMobs;
+import net.fabricmc.loader.api.FabricLoader;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -88,7 +90,10 @@ public final class ServerBench {
         for (int i = 0; i < MOBS; i++) {
             Mob mob = create("minecraft:" + ids[i % ids.length], i);
             if (MODE.equals("boosted")) mob.addTag("opm_stronghold_boost");
-            if (MODE.equals("horde")) mob.addTag("opm_horde");
+            if (MODE.equals("horde") && FabricLoader.getInstance().isModLoaded(OverpoweredMobs.MOD_ID)) {
+                OverpoweredMobs.getConfig().setTestMode(false);
+                OverpoweredMobs.getConfig().setMobAttribute(mob.getType(), "spawnchance", 0);
+            }
             // Mobs hit each other but nobody dies, so the mob count stays constant.
             mob.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 1_000_000, 10));
             mob.getRandom().setSeed((i + 1) * 0x9E3779B97F4A7C15L);

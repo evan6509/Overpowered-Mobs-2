@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.ItemStack;
@@ -47,10 +48,7 @@ final class GameplayCheck {
             item -> item.getItem().is(Items.NETHERITE_SWORD) && !item.hasPickUpDelay());
         test.assertTrue(drops.size() == 1, "Expected one immediately collectible sword for a full inventory");
 
-        commands.performPrefixedCommand(admin, "opm set zombie health 2.75");
-        commands.performPrefixedCommand(admin, "opm reload");
-        test.assertTrue(OverpoweredMobs.getConfig().getEffectiveFor("minecraft:zombie").healthMultiplier() == 2.75,
-            "Zombie health setting did not survive reload");
+        ConfigCheck.run(test, admin);
         commands.performPrefixedCommand(admin.withPosition(Vec3.atBottomCenterOf(center.offset(2, 1, 0))),
             "opm cavalry skeleton chicken");
         test.assertTrue(level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(6),
@@ -60,10 +58,9 @@ final class GameplayCheck {
         Mob zombie = spawn(test, "zombie", 0);
         Mob enderman = spawn(test, "enderman", 1);
         Creeper creeper = (Creeper) spawn(test, "creeper", 2);
-        // Constructing a Warden also loads the mixin on its nested vibration listener.
-        ServerBench.create("minecraft:warden", 3).discard();
         Mob horde = ServerBench.create("minecraft:zombie", 4);
-        horde.addTag(OverpoweredMobs.HORDE_TAG);
+        double followRange = horde.getAttributeValue(Attributes.FOLLOW_RANGE);
+        OverpoweredMobs.getConfig().setMobAttribute(horde.getType(), "spawnchance", 0);
         test.assertTrue(level.addFreshEntity(horde), "Failed to spawn horde zombie");
         test.runAfterDelay(5, () -> {
             test.assertTrue(zombie.getMaxHealth() >= 55 && zombie.getMainHandItem().isEnchanted(),
@@ -73,8 +70,11 @@ final class GameplayCheck {
                 "Enderman water immunity or teleport goal missing");
             test.assertTrue(creeper.isPowered() && creeper.entityTags().contains(OverpoweredMobs.BOOSTED_TAG),
                 "Creeper did not receive its boost and charge");
-            test.assertTrue(!horde.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
-                && horde.getMainHandItem().isEmpty(), "Horde zombie received a boost or weapon");
+            test.assertTrue(horde.entityTags().contains(OverpoweredMobs.HORDE_TAG)
+                && !horde.entityTags().contains(OverpoweredMobs.BOOSTED_TAG) && horde.getMainHandItem().isEmpty()
+                && horde.getAttributeValue(Attributes.FOLLOW_RANGE) == followRange * 3, "Horde initialization failed");
+            RegressionCheck.run(test, player, center);
+            PathTypeCheck.smoke(level, center, zombie);
             test.succeed();
         });
     }

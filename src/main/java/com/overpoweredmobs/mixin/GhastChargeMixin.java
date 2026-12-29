@@ -27,6 +27,9 @@ public class GhastChargeMixin {
     @Unique
     private double opmCarry;
 
+    @Unique
+    private double opmRate;
+
     @Inject(method = "start", at = @At("HEAD"))
     private void resetCharge(CallbackInfo ci) {
         opmCarry = 0;
@@ -39,6 +42,14 @@ public class GhastChargeMixin {
         return ghast.entityTags().contains(OverpoweredMobs.BOOSTED_TAG) ? threshold - 1 : threshold;
     }
 
+    // The second unit step is vanilla's decay on loss of sight. Repeatedly
+    // crossing the warning threshold must not bank progress for a later volley.
+    @ModifyConstant(method = "tick", constant = @Constant(intValue = 1, ordinal = 1))
+    private int clearInterruptedProgress(int decrement) {
+        opmCarry = 0;
+        return decrement;
+    }
+
     @ModifyConstant(method = "tick", constant = @Constant(intValue = 1, ordinal = 0))
     private int scaleChargeStep(int increment) {
         if (!ghast.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)) return increment;
@@ -46,6 +57,10 @@ public class GhastChargeMixin {
         // Vanilla requires two distinct equality events per 60 units of progress.
         // Keep unused units (or debt for leaving 10) across both boundaries.
         double rate = Math.min(30.0, OverpoweredMobs.getConfig().getRangedAttackSpeedMultiplier());
+        if (opmRate != rate) {
+            opmRate = rate;
+            opmCarry = 0;
+        }
         double available = rate + opmCarry;
         int boundary = chargeTime < 10 ? 10 : 20;
         int step = Math.clamp((int) Math.floor(available + 1.0e-9), chargeTime == 10 ? 1 : 0, boundary - chargeTime);

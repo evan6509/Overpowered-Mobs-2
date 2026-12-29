@@ -5,6 +5,7 @@
     "mixins": [
         "MobAttributesMixin",
         "GhastCavalryMeleeMixin",
+        "CavalryMeleeGoalMixin",
         "SpecialAttackDamageMixin",
         "RavagerRoarDamageMixin",
         "MagmaCubeDamageMixin",

@@ -3,6 +3,8 @@ package com.overpoweredmobs.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonIOException;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.Strictness;
 import com.google.gson.JsonParseException;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
@@ -23,7 +25,17 @@ import java.util.List;
 import java.util.Map;
 
 public class OverpoweredConfig {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder()
+        .setStrictness(Strictness.STRICT)
+        .registerTypeAdapter(boolean.class, (JsonDeserializer<Boolean>) (json, type, context) -> {
+            // Gson otherwise silently turns every unrecognized string into false.
+            if (json.isJsonPrimitive()) {
+                String text = json.getAsString();
+                if (text.equalsIgnoreCase("true") || text.equalsIgnoreCase("false")) return Boolean.parseBoolean(text);
+            }
+            throw new JsonParseException("Expected true or false");
+        })
+        .setPrettyPrinting().create();
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("overpoweredmobs.json");
     private static final int CONFIG_FORMAT_VERSION = 2;
 
@@ -263,7 +275,7 @@ public class OverpoweredConfig {
                     return config;
                 }
                 throw new JsonParseException("Config must contain a JSON object");
-            } catch (IOException | JsonParseException | IllegalStateException e) {
+            } catch (IOException | JsonParseException | IllegalStateException | NumberFormatException e) {
                 throw new IllegalStateException("Failed to load config; original file preserved", e);
             }
         }

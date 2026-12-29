@@ -11,6 +11,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -85,7 +86,10 @@ public final class ServerBench {
     // Runs once every arena chunk is ticking; chunk loading is asynchronous and would vary the start.
     private static void spawnMobs() {
         level.getRandom().setSeed(7);
-        for (var entity : level.getAllEntities()) if (entity != player) entity.discard();
+        // Discard removes entities from the live lookup immediately.
+        var existing = new ArrayList<net.minecraft.world.entity.Entity>();
+        level.getAllEntities().forEach(existing::add);
+        for (var entity : existing) if (entity != player) entity.discard();
         String[] ids = KINDS.split(",");
         for (int i = 0; i < MOBS; i++) {
             Mob mob = create("minecraft:" + ids[i % ids.length], i);
@@ -150,6 +154,27 @@ public final class ServerBench {
         level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
         player.setGameMode(GameType.SURVIVAL);
         holdPlayer();
+    }
+
+    static int eventCount(int event) {
+        channel.runPendingTasks();
+        channel.flushOutbound();
+        int count = 0;
+        for (Object message : channel.outboundMessages()) {
+            if (message instanceof ClientboundLevelEventPacket packet && packet.getType() == event) count++;
+        }
+        return count;
+    }
+
+    static ServerPlayer addPeer() {
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "peer");
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer peer = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, peer, cookie);
+        peer.setGameMode(GameType.SURVIVAL);
+        return peer;
     }
 
     private static void holdPlayer() {

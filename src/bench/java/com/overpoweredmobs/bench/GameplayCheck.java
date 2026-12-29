@@ -27,10 +27,6 @@ final class GameplayCheck {
         test.assertTrue(origin.getPaths().equals(List.of(Path.of(System.getProperty("opm.bench.jar")))),
             "Expected the installable JAR, found " + origin.getPaths());
         var level = test.getLevel();
-        // GameTest saves the arena on shutdown. Isolate retries from earlier drops and riders.
-        for (var entity : level.getAllEntities()) {
-            if (entity instanceof Mob || entity instanceof ItemEntity) entity.discard();
-        }
         var commands = level.getServer().getCommands();
         var source = player.createCommandSourceStack();
         var admin = source.withPermission(PermissionSet.ALL_PERMISSIONS);

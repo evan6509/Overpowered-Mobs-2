@@ -19,20 +19,26 @@ public class PiglinEquipmentMixin {
     @Shadow private static void putInInventory(Piglin piglin, ItemStack stack) { throw new AssertionError(); }
 
     @Unique
+    private static boolean protectedSlot(Piglin piglin, EquipmentSlot slot) {
+        if (!piglin.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)) return false;
+        float chance = piglin.getDropChances().byEquipment(slot);
+        // Legacy elites were saved with guaranteed drops. Barter runs before death protection.
+        return chance == 0 || (chance > 1 && OverpoweredMobs.isElite(piglin));
+    }
+
+    @Unique
     private static boolean protectedOffhand(Piglin piglin) {
         ItemStack stack = piglin.getOffhandItem();
         return (stack.is(Items.TOTEM_OF_UNDYING) || stack.is(Items.SHIELD))
-            && piglin.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
-            && piglin.getDropChances().byEquipment(EquipmentSlot.OFFHAND) == 0;
+            && protectedSlot(piglin, EquipmentSlot.OFFHAND);
     }
 
     @Inject(method = "stopHoldingOffHandItem", at = @At("HEAD"), cancellable = true)
     private static void keepEquipment(ServerLevel level, Piglin piglin, boolean barter, CallbackInfo ci) {
         if (protectedOffhand(piglin)) {
             ci.cancel();
-        } else if (piglin.isBaby() && piglin.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
-            && !piglin.getMainHandItem().isEmpty() && !piglin.getOffhandItem().isEmpty()
-            && piglin.getDropChances().byEquipment(EquipmentSlot.MAINHAND) == 0) {
+        } else if (piglin.isBaby() && protectedSlot(piglin, EquipmentSlot.MAINHAND)
+            && !piglin.getMainHandItem().isEmpty() && !piglin.getOffhandItem().isEmpty()) {
             // Babies normally throw their weapon away to hold the admired item.
             ItemStack admired = piglin.getOffhandItem();
             piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);

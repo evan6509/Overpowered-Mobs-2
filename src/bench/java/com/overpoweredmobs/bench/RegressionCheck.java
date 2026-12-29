@@ -25,6 +25,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RangedBowAttackGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.animal.equine.SkeletonHorse;
@@ -64,6 +65,9 @@ final class RegressionCheck {
             checks.distanceSpeed();
             checks.piglins();
             checks.horsemen();
+            checks.melee("zombie", "chicken");
+            checks.melee("wither_skeleton", "ghast");
+            checks.melee("skeleton", "skeleton_horse");
             checks.endermen();
             checks.ghasts();
             checks.vibrations();
@@ -168,12 +172,27 @@ final class RegressionCheck {
     }
 
     private void piglins() {
+        for (boolean legacy : new boolean[]{false, true}) piglins(legacy);
+    }
+
+    private Piglin equipPiglin(boolean baby, boolean legacy) {
+        Piglin piglin = (Piglin) ServerBench.create("piglin", 2);
+        piglin.setBaby(baby);
+        OverpoweredMobs.applyBoosts(piglin);
+        EquipmentHelper.equipOPGear(piglin, level.registryAccess());
+        if (!legacy) return piglin;
+        OverpoweredMobs.applyElite(piglin);
+        piglin.setDropChance(EquipmentSlot.MAINHAND, 2);
+        piglin.setDropChance(EquipmentSlot.OFFHAND, 2);
+        Piglin restored = EntityTypes.PIGLIN.create(level, EntitySpawnReason.LOAD);
+        restored.restoreFrom(piglin);
+        return restored;
+    }
+
+    private void piglins(boolean legacy) {
         config("{\"testMode\":true}");
         for (boolean baby : new boolean[]{false, true}) {
-            Piglin piglin = (Piglin) ServerBench.create("piglin", 2);
-            piglin.setBaby(baby);
-            OverpoweredMobs.applyBoosts(piglin);
-            EquipmentHelper.equipOPGear(piglin, level.registryAccess());
+            Piglin piglin = equipPiglin(baby, legacy);
             PiglinBehavior.finish(level, piglin);
             test.assertTrue(piglin.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
                 && piglin.getMainHandItem().is(Items.NETHERITE_SWORD), "Piglin lost protected gear");
@@ -187,9 +206,7 @@ final class RegressionCheck {
             }
         }
         config("{\"enableTotemSecondLife\":false,\"shieldChance\":1}");
-        Piglin adult = (Piglin) ServerBench.create("piglin", 2);
-        OverpoweredMobs.applyBoosts(adult);
-        EquipmentHelper.equipOPGear(adult, level.registryAccess());
+        Piglin adult = equipPiglin(false, legacy);
         test.assertTrue(adult.getOffhandItem().is(Items.SHIELD), "Shield fixture missing");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLD_INGOT));
         PiglinAi.mobInteract(level, adult, player, InteractionHand.MAIN_HAND);
@@ -228,6 +245,19 @@ final class RegressionCheck {
         test.assertTrue(horse.getTargetUnchecked() == null && !horse.getGoalSelector().getAvailableGoals().contains(cavalry),
             "Dismount left stale rider or target");
 
+        var replacement = EntityTypes.SKELETON.create(level, EntitySpawnReason.NATURAL);
+        test.assertTrue(CavalryHelper.attachRider(replacement, horse), "Cannot replace rider");
+        replacement.setTarget(player);
+        var next = horse.getGoalSelector().getAvailableGoals().stream()
+            .filter(g -> g.getGoal() instanceof CavalryAIGoal).findFirst().orElseThrow();
+        next.start();
+        next.tick();
+        horse.setTarget(rider); // Another goal has taken ownership.
+        replacement.discard();
+        CavalryHelper.tick(horse);
+        test.assertTrue(horse.getTargetUnchecked() == rider && !horse.getGoalSelector().getAvailableGoals().contains(next),
+            "Death retained a goal or cleared an unrelated target");
+        horse.setTarget(null);
         var copy = EntityTypes.SKELETON_HORSE.create(level, EntitySpawnReason.LOAD);
         copy.restoreFrom(horse);
         copy.setPos(player.position().add(160, 0, 0));
@@ -266,6 +296,45 @@ final class RegressionCheck {
         bow.stop();
     }
 
+    private void melee(String kind, String vehicle) {
+        Mob rider = ServerBench.create(kind, 1);
+        Mob mount = ServerBench.create(vehicle, 2);
+        rider.addTag(OverpoweredMobs.BOOSTED_TAG);
+        rider.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        mount.addTag(OverpoweredMobs.CAVALRY_MOUNT_TAG);
+        mount.setPos(player.position().add(8, 0, 0));
+        rider.setPos(mount.position());
+        test.assertTrue(CavalryHelper.attachRider(rider, mount), "Missing melee pair " + kind);
+        Mob target = ServerBench.create("cow", 3);
+        target.setPos(player.position().add(-7, 0, 0));
+        rider.setTarget(target);
+        WrappedGoal melee = rider.getGoalSelector().getAvailableGoals().stream()
+            .filter(g -> g.getGoal() instanceof MeleeAttackGoal).findFirst().orElseThrow();
+        test.assertTrue(melee.canUse(), "Melee rider cannot start " + kind);
+        melee.start();
+        for (int tick = 0; tick < 40; tick++) {
+            melee.tick();
+            test.assertTrue(melee.canContinueToUse() && rider.getNavigation().getPath() == null,
+                "Mounted melee requested a path or stopped " + kind);
+        }
+        float before = target.getHealth();
+        target.setPos(rider.position().add(0.5, 0, 0));
+        rider.getSensing().tick();
+        melee.tick();
+        test.assertTrue(target.getHealth() < before, "Mounted melee did not hit " + kind);
+        melee.stop();
+        rider.stopRiding();
+        rider.setPos(player.position().add(-2, 0, 0));
+        rider.setOnGround(true);
+        target.setHealth(target.getMaxHealth());
+        target.setPos(player.position().add(2, 0, 0));
+        rider.setTarget(target);
+        test.assertTrue(melee.canUse(), "Melee cannot resume on foot " + kind);
+        melee.start();
+        test.assertTrue(rider.getNavigation().getPath() != null, "Dismounted melee failed to navigate " + kind);
+        melee.stop();
+    }
+
     private void endermen() {
         config("{\"enableEndermanTeleportStrike\":false}");
         Mob enderman = ServerBench.create("enderman", 1);
@@ -283,14 +352,21 @@ final class RegressionCheck {
 
         var strike = (EndermanTeleportStrikeGoal) enderman.getGoalSelector().getAvailableGoals().stream()
             .map(WrappedGoal::getGoal).filter(EndermanTeleportStrikeGoal.class::isInstance).findFirst().orElseThrow();
-        var other = EntityTypes.ZOMBIE.create(level.getServer().getLevel(Level.NETHER), EntitySpawnReason.COMMAND);
-        other.setPos(enderman.position().add(6, 0, 0));
-        enderman.setTarget(other);
+        ServerPlayer peer = ServerBench.addPeer();
+        peer.teleportTo(player.getX(), player.getY(), player.getZ());
+        enderman.setPos(player.position().add(-6, 0, 0));
+        enderman.setTarget(peer);
+        test.assertTrue(strike.canUse(), "Peer was not eligible before changing dimensions");
+        test.assertTrue(peer.teleportTo(level.getServer().getLevel(Level.NETHER), peer.getX(), peer.getY(), peer.getZ(),
+            java.util.Set.of(), 0, 0, false), "Peer did not change dimension");
+        peer.hasChangedDimension();
+        test.assertTrue(enderman.getTargetUnchecked() == peer && peer.level() != level, "Stale target fixture lost");
         test.assertTrue(!strike.canUse(), "Cross-dimension strike allowed");
         strike.start();
         enderman.setPos(player.position().add(-6, 0, 0));
         enderman.setTarget(player);
         test.assertTrue(strike.canUse(), "Cross-dimension target consumed cooldown");
+        level.getServer().getPlayerList().remove(peer);
         enderman.setLastHurtByMob(player);
         enderman.tick();
         test.assertTrue(((NeutralMob) enderman).isAngry(), "Genuine provocation was suppressed");
@@ -302,11 +378,13 @@ final class RegressionCheck {
         ghast.addTag(OverpoweredMobs.BOOSTED_TAG);
         ghast.setPos(player.position().add(6, 1, 0));
         ghast.setTarget(player);
-        ghast.setSilent(true);
+        ghast.setSilent(false);
         WrappedGoal shoot = ghast.getGoalSelector().getAvailableGoals().stream()
             .filter(g -> g.getGoal().getClass().getSimpleName().equals("GhastShootFireballGoal")).findFirst().orElseThrow();
         for (double speed : new double[]{0.1, 0.5, 1, 2, 3, 4, 10, 20, 100}) {
             config("{\"rangedAttackSpeedMultiplier\":" + speed + "}");
+            int warnings = ServerBench.eventCount(1015);
+            int launches = ServerBench.eventCount(1016);
             int interval = (int) (60 / Math.min(speed, 30));
             int last = 0;
             int shots = 0;
@@ -317,7 +395,8 @@ final class RegressionCheck {
                 warned |= ghast.isCharging();
                 for (var ball : level.getEntitiesOfClass(LargeFireball.class, ghast.getBoundingBox().inflate(8))) {
                     ball.discard();
-                    test.assertTrue(warned && (shots == 0 || tick - last == interval),
+                    int first = Math.max(2, (int) Math.ceil(20 / speed));
+                    test.assertTrue(warned && (shots == 0 ? tick == first : tick - last == interval),
                         "Ghast " + speed + " interval " + (tick - last) + " or missing telegraph");
                     warned = false;
                     last = tick;
@@ -326,7 +405,33 @@ final class RegressionCheck {
             }
             shoot.stop();
             test.assertTrue(shots == 3 && !ghast.isCharging(), "Ghast cadence failed at " + speed);
+            int warningCount = ServerBench.eventCount(1015) - warnings;
+            int launchCount = ServerBench.eventCount(1016) - launches;
+            test.assertTrue(warningCount == 3 && launchCount == 3,
+                "Ghast events at " + speed + " warnings=" + warningCount + " launches=" + launchCount);
         }
+        // At 10x a visible tick from charge 9 clips nine units at the warning.
+        // Losing sight immediately afterwards must not bank that excess for a burst.
+        config("{\"rangedAttackSpeedMultiplier\":10}");
+        shoot.start();
+        for (int i = 0; i < 12; i++) {
+            ghast.setPos(player.position().add(6, 1, 0));
+            shoot.tick();
+            ghast.setPos(player.position().add(70, 1, 0));
+            shoot.tick();
+        }
+        ghast.setPos(player.position().add(6, 1, 0));
+        int last = 0;
+        for (int i = 1; i <= 8; i++) {
+            shoot.tick();
+            for (var ball : level.getEntitiesOfClass(LargeFireball.class, ghast.getBoundingBox().inflate(8))) {
+                ball.discard();
+                test.assertTrue(i == (last == 0 ? 2 : 8), "Interrupted ghast banked excess shots");
+                last = i;
+            }
+        }
+        test.assertTrue(last == 8, "Ghast failed to reacquire target");
+        shoot.stop();
     }
 
     private void vibrations() {

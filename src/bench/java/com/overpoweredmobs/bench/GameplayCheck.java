@@ -43,6 +43,8 @@ final class GameplayCheck {
         var drops = level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(3),
             item -> item.getItem().is(Items.NETHERITE_SWORD) && !item.hasPickUpDelay());
         test.assertTrue(drops.size() == 1, "Expected one immediately collectible sword for a full inventory");
+        // The gift can drift into the cure fixture during the five intervening ticks.
+        drops.getFirst().discard();
 
         ConfigCheck.run(test, admin);
         commands.performPrefixedCommand(admin.withPosition(Vec3.atBottomCenterOf(center.offset(2, 1, 0))),

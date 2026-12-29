@@ -7,6 +7,8 @@ import net.minecraft.world.item.ItemStack;
 public final class MinecraftCompat {
     public static final String ENDERMAN = "net.minecraft.world.entity.monster.EnderMan";
 
+    public static final String ANGER_UPDATE = "Lnet/minecraft/world/entity/monster/EnderMan;updatePersistentAnger(Lnet/minecraft/server/level/ServerLevel;Z)V";
+
     private MinecraftCompat() {}
 
     public static ItemEntity dropGift(ServerPlayer player, ItemStack stack) {

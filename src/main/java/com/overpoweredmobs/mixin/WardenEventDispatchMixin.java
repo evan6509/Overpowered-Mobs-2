@@ -37,7 +37,7 @@ public class WardenEventDispatchMixin {
         for (Warden warden : level.getEntitiesOfClass(Warden.class, AABB.ofSize(position, extent, extent, extent))) {
             if (!warden.isAlive() || !warden.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)) continue;
             var user = warden.getVibrationUser();
-            if (!user.isValidVibration(event, context)) continue;
+            // Validation can award Avoid Vibration. Only the actual listener should run it.
             var listenerPosition = user.getPositionSource().getPosition(level);
             if (listenerPosition.isEmpty()) continue;
             BlockPos listener = BlockPos.containing(listenerPosition.get());

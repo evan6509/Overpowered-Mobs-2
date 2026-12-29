@@ -16,6 +16,7 @@
         "LargeFireballMixin",
         "GhastChargeMixin",
         "PiglinHiveMixin",
+        "PiglinEquipmentMixin",
         "ShulkerBulletMixin",
         "RabbitMixin",
         "StrongholdMobTriggerMixin",

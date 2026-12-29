@@ -1,5 +1,7 @@
 package com.overpoweredmobs.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.overpoweredmobs.CavalryHelper;
 import com.overpoweredmobs.DistanceSpeedGoal;
 import com.overpoweredmobs.EquipmentHelper;
@@ -38,6 +40,18 @@ public class MobAttributesMixin {
         EquipmentHelper.suppressEquipmentDrops((Mob) (Object) this);
     }
 
+    // Let the normal mob cap, distance rules and idle timer apply to generated riders.
+    @ModifyReturnValue(method = "requiresCustomPersistence", at = @At("RETURN"))
+    private boolean countNaturalHorsemen(boolean persistent) {
+        return persistent && !CavalryHelper.naturalHorseman((Mob) (Object) this);
+    }
+
+    @ModifyExpressionValue(method = "checkDespawn", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/entity/Mob;removeWhenFarAway(D)Z"))
+    private boolean allowAbandonedHorseDespawn(boolean vanilla) {
+        return vanilla || CavalryHelper.abandonedHorse((Mob) (Object) this);
+    }
+
     @Inject(method = "getControllingPassenger", at = @At("HEAD"), cancellable = true)
     private void ignoreCavalryMobPassenger(CallbackInfoReturnable<LivingEntity> cir) {
         Mob mount = (Mob) (Object) this;
@@ -64,6 +78,7 @@ public class MobAttributesMixin {
             }
             MobSpawnHelper.initialize(mob, level);
             if (!opmDistanceGoalInstalled && OverpoweredMobs.getConfig().isEnableDistanceSpeed()
+                && OverpoweredMobs.isSupportedMonster(mob.getType())
                 && mob.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
                 && (EquipmentHelper.isEquippable(mob.getType()) || mob instanceof Creeper)) {
                 mob.getGoalSelector().addGoal(3, new DistanceSpeedGoal(mob));

@@ -12,7 +12,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.core.registries.BuiltInRegistries;
 
-import java.io.FileReader;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
@@ -253,8 +252,8 @@ public class OverpoweredConfig {
     }
 
     public static OverpoweredConfig load() {
-        if (CONFIG_PATH.toFile().exists()) {
-            try (FileReader reader = new FileReader(CONFIG_PATH.toFile())) {
+        if (!Files.notExists(CONFIG_PATH, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            try (var reader = Files.newBufferedReader(CONFIG_PATH)) {
                 Type type = new TypeToken<OverpoweredConfig>(){}.getType();
                 OverpoweredConfig config = GSON.fromJson(reader, type);
                 if (config != null) {
@@ -276,7 +275,19 @@ public class OverpoweredConfig {
         return config;
     }
 
+    // Applies only to the in-memory fallback. Successful reload and explicit reset
+    // install a different instance, so a failed reset cannot re-enable writes.
+    private transient boolean preserveOriginal;
+
+    public void preventSavesAfterLoadFailure() {
+        preserveOriginal = true;
+    }
+
     public boolean save() {
+        if (preserveOriginal) {
+            OverpoweredMobs.LOGGER.error("Refusing to overwrite an unreadable config. Repair it and /opm reload, or explicitly /opm reset.");
+            return false;
+        }
         Path temporary = null;
         try {
             Files.createDirectories(CONFIG_PATH.getParent());

@@ -60,6 +60,7 @@ public class OverpoweredMobs implements ModInitializer {
         } catch (IllegalStateException e) {
             LOGGER.error("Config load failed; keeping current settings and preserving the file", e);
             if (config == null) config = new OverpoweredConfig();
+            config.preventSavesAfterLoadFailure();
             return false;
         }
     }
@@ -72,12 +73,9 @@ public class OverpoweredMobs implements ModInitializer {
         return type.getCategory() == MobCategory.MONSTER && !isExcludedMob(type);
     }
 
-    public static void applyBoosts(Mob mob) {
-        if (isExcludedMob(mob.getType())) return;
-        if (mob.entityTags().contains(BOOSTED_TAG)) {
-            OverpoweredMobsLogger.info("  -> skip boost: already boosted");
-            return;
-        }
+    public static boolean applyBoosts(Mob mob) {
+        // Reserve the marker before any side effects. Full tag sets reject additions.
+        if (isExcludedMob(mob.getType()) || !mob.addTag(BOOSTED_TAG)) return false;
 
         EntityType<?> type = mob.getType();
         OverpoweredConfig.MobConfig cfg = config.getFor(type);
@@ -110,14 +108,14 @@ public class OverpoweredMobs implements ModInitializer {
         }
 
         mob.setHealth(mob.getMaxHealth());
-        mob.addTag(BOOSTED_TAG);
 
-        if (config.isEnableMobNames()) {
+        if (config.isEnableMobNames() && (!mob.hasCustomName() || MobSpawnHelper.hasGeneratedName(mob))) {
             mob.setCustomName(Component.literal("\u00A7c\u26A1 Overpowered ").append(mob.getType().getDescription()));
             mob.setCustomNameVisible(true);
         }
 
         OverpoweredMobsLogger.info("  -> boosted, health=" + mob.getHealth() + " maxHealth=" + mob.getMaxHealth());
+        return true;
     }
 
     public static void tryApplyElite(Mob mob) {
@@ -129,8 +127,7 @@ public class OverpoweredMobs implements ModInitializer {
     }
 
     public static void applyElite(Mob mob) {
-        if (isExcludedMob(mob.getType())) return;
-        if (mob.entityTags().contains(ELITE_TAG)) return;
+        if (isExcludedMob(mob.getType()) || !mob.addTag(ELITE_TAG)) return;
 
         multiplyAttribute(mob, Attributes.MAX_HEALTH, config.getEliteHealthMultiplier());
         multiplyAttribute(mob, Attributes.ATTACK_DAMAGE, config.getEliteDamageMultiplier());
@@ -138,9 +135,8 @@ public class OverpoweredMobs implements ModInitializer {
         multiplyAttribute(mob, Attributes.ARMOR, config.getEliteArmorMultiplier());
         multiplyAttribute(mob, Attributes.FOLLOW_RANGE, config.getEliteFollowRangeMultiplier());
         mob.setHealth(mob.getMaxHealth());
-        mob.addTag(ELITE_TAG);
 
-        if (config.isEnableMobNames()) {
+        if (config.isEnableMobNames() && (!mob.hasCustomName() || MobSpawnHelper.hasGeneratedName(mob))) {
             mob.setCustomName(Component.literal("\u00A75\u00A7l\u2620 Elite ")
                 .append(mob.getType().getDescription()));
             mob.setCustomNameVisible(true);
@@ -173,7 +169,7 @@ public class OverpoweredMobs implements ModInitializer {
         if (instance != null) {
             // Persist scaling separately from vanilla bases, which size changes can reset.
             Identifier id = Identifier.fromNamespaceAndPath(MOD_ID,
-                mob.entityTags().contains(BOOSTED_TAG) ? "elite_stats" : "boost_stats");
+                mob.entityTags().contains(ELITE_TAG) ? "elite_stats" : "boost_stats");
             instance.addOrReplacePermanentModifier(new AttributeModifier(id, multiplier - 1.0,
                 AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
         }

@@ -73,7 +73,11 @@ public class OverpoweredMobs implements ModInitializer {
         return type.getCategory() == MobCategory.MONSTER && !isExcludedMob(type);
     }
 
-    public static boolean applyBoosts(Mob mob) {
+    public static void applyBoosts(Mob mob) {
+        tryApplyBoosts(mob);
+    }
+
+    static boolean tryApplyBoosts(Mob mob) {
         // Reserve the marker before any side effects. Full tag sets reject additions.
         if (isExcludedMob(mob.getType()) || !mob.addTag(BOOSTED_TAG)) return false;
 

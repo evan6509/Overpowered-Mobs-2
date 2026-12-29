@@ -1,5 +1,6 @@
 package com.overpoweredmobs.mixin;
 
+import com.overpoweredmobs.EquipmentHelper;
 import com.overpoweredmobs.OverpoweredMobs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -23,7 +24,7 @@ public class PiglinEquipmentMixin {
         if (!piglin.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)) return false;
         float chance = piglin.getDropChances().byEquipment(slot);
         // Legacy elites were saved with guaranteed drops. Barter runs before death protection.
-        return chance == 0 || (chance > 1 && OverpoweredMobs.isElite(piglin));
+        return chance == 0 || EquipmentHelper.hasLegacyGear(piglin, slot);
     }
 
     @Unique

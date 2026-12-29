@@ -141,6 +141,43 @@ public final class EquipmentHelper {
         mob.setDropChance(slot, 0.0f);
     }
 
+    /** Old elites saved generated equipment with the same 2.0 chance as picked-up items.
+     * Compare the stack as well, so named or ordinary replacement gear is left alone. */
+    public static boolean hasLegacyGear(Mob mob, EquipmentSlot slot) {
+        if (!OverpoweredMobs.isElite(mob) || !mob.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
+            || mob.getDropChances().byEquipment(slot) != 2.0f) return false;
+        ItemStack stack = mob.getItemBySlot(slot);
+        if (stack.isEmpty() || stack.getCount() != 1 || stack.has(DataComponents.CUSTOM_NAME)) return false;
+        ItemStack pristine = stack.copy();
+        if (pristine.isDamageableItem()) pristine.setDamageValue(0);
+        var enchants = mob.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        if (slot == EquipmentSlot.OFFHAND) {
+            return (stack.is(Items.SHIELD) || stack.is(Items.TOTEM_OF_UNDYING))
+                && ItemStack.isSameItemSameComponents(pristine, new ItemStack(stack.getItem()));
+        }
+        if (slot == EquipmentSlot.MAINHAND) {
+            if (stack.is(Items.NETHERITE_SWORD) && ItemStack.isSameItemSameComponents(pristine,
+                enchanted(enchants, Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 10, Enchantments.FIRE_ASPECT, 3))) return true;
+            var cfg = OverpoweredMobs.getConfig().getFor(mob.getType());
+            if (cfg.weapon() == null || !BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(Identifier.tryParse(cfg.weapon()))) {
+                return false;
+            }
+            var levels = cfg.weaponEnchantments();
+            ItemStack weapon = levels == null || levels.isEmpty() ? new ItemStack(stack.getItem())
+                : enchanted(levels, stack.getItem(), mob.registryAccess());
+            return ItemStack.isSameItemSameComponents(pristine, weapon);
+        }
+        Item armor = switch (slot) {
+            case HEAD -> Items.NETHERITE_HELMET;
+            case CHEST -> Items.NETHERITE_CHESTPLATE;
+            case LEGS -> Items.NETHERITE_LEGGINGS;
+            case FEET -> Items.NETHERITE_BOOTS;
+            default -> null;
+        };
+        return armor != null && stack.is(armor) && ItemStack.isSameItemSameComponents(pristine,
+            enchanted(enchants, armor, Enchantments.PROTECTION, 10));
+    }
+
     public static void suppressEquipmentDrops(Mob mob) {
         if (OverpoweredMobs.isExcludedMob(mob.getType())) return;
         if (!mob.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)) return;

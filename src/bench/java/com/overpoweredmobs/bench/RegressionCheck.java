@@ -10,6 +10,7 @@ import com.overpoweredmobs.MobSpawnHelper;
 import com.overpoweredmobs.OverpoweredMobs;
 import com.overpoweredmobs.PinataLifetime;
 import com.overpoweredmobs.config.OverpoweredConfig;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -17,6 +18,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ConversionParams;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -34,6 +37,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.monster.piglin.PiglinAi;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball;
 import net.minecraft.world.item.ItemStack;
@@ -62,6 +66,7 @@ final class RegressionCheck {
         try {
             var checks = new RegressionCheck(test, player, center);
             checks.persistence();
+            checks.legacyCure();
             checks.distanceSpeed();
             checks.piglins();
             checks.horsemen();
@@ -135,6 +140,45 @@ final class RegressionCheck {
         child.aiStep();
         test.assertTrue(child.getVariant() == Rabbit.Variant.EVIL && child.getGoalSelector().getAvailableGoals().size() == goals,
             "Bred rabbit missing or duplicating combat goals");
+    }
+
+    private void legacyCure() {
+        var original = EntityTypes.ZOMBIE_VILLAGER.create(level, EntitySpawnReason.COMMAND);
+        original.setPos(player.position().add(0, 0, 3));
+        original.setCustomName(Component.literal("Mira"));
+        original.addTag("keep");
+        OverpoweredMobs.applyBoosts(original);
+        OverpoweredMobs.applyElite(original);
+        EquipmentHelper.equipOPGear(original, level.registryAccess());
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            if (!original.getItemBySlot(slot).isEmpty()) original.setDropChance(slot, 2);
+        }
+        // A picked-up replacement has exactly the same guaranteed drop chance.
+        original.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+        original.setDropChance(EquipmentSlot.FEET, 2);
+        original.getMainHandItem().setDamageValue(20);
+        var zombie = EntityTypes.ZOMBIE_VILLAGER.create(level, EntitySpawnReason.LOAD);
+        zombie.restoreFrom(original);
+        test.assertTrue(level.addFreshEntity(zombie), "Missing saved zombie villager");
+        var area = zombie.getBoundingBox().inflate(1.5);
+        zombie.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_APPLE));
+        zombie.mobInteract(player, InteractionHand.MAIN_HAND);
+        test.assertTrue(zombie.isConverting(), "Golden apple did not start cure");
+        zombie.setVillagerConversionTime(1);
+        zombie.tick();
+        var villagers = level.getEntitiesOfClass(Villager.class, area);
+        var drops = level.getEntitiesOfClass(ItemEntity.class, area);
+        test.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(Items.IRON_BOOTS),
+            "Cure released legacy gear or removed a replacement " + drops);
+        test.assertTrue(villagers.size() == 1 && villagers.getFirst().entityTags().equals(java.util.Set.of("keep"))
+            && Component.literal("Mira").equals(villagers.getFirst().getCustomName()), "Cure lost name or leaked tags");
+        Villager cured = villagers.getFirst();
+        var infected = cured.convertTo(EntityTypes.ZOMBIE_VILLAGER, ConversionParams.single(cured, false, false), v -> {});
+        test.assertTrue(infected != null && infected.entityTags().equals(java.util.Set.of("keep")),
+            "Reinfection inherited stale combat state");
+        infected.discard();
+        drops.getFirst().discard();
     }
 
     private void distanceSpeed() {
@@ -346,6 +390,15 @@ final class RegressionCheck {
         test.assertTrue(enderman.getTarget() == player, "Automatic target missing");
         enderman.tick();
         test.assertTrue(!((NeutralMob) enderman).isAngry(), "Automatic target became persistent anger");
+        player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, enderman.getEyePosition());
+        enderman.tick();
+        player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.CARVED_PUMPKIN));
+        enderman.tick();
+        test.assertTrue(!((NeutralMob) enderman).isAngry(), "Passing glance created lasting anger");
+        Mob fromSave = ServerBench.create("enderman", 2);
+        fromSave.restoreFrom(enderman);
+        test.assertTrue(!((NeutralMob) fromSave).isAngry(), "Passing glance survived save/reload");
         config("{\"enableAngryEndermen\":false}");
         for (int i = 0; i < 20; i++) enderman.tick();
         test.assertTrue(enderman.getTargetUnchecked() == null, "Enderman stayed hostile after disable");
@@ -367,9 +420,30 @@ final class RegressionCheck {
         enderman.setTarget(player);
         test.assertTrue(strike.canUse(), "Cross-dimension target consumed cooldown");
         level.getServer().getPlayerList().remove(peer);
-        enderman.setLastHurtByMob(player);
-        enderman.tick();
-        test.assertTrue(((NeutralMob) enderman).isAngry(), "Genuine provocation was suppressed");
+        config("{\"enableEndermanTeleportStrike\":false}");
+        for (boolean stare : new boolean[]{true, false}) {
+            Mob provoked = ServerBench.create("enderman", 1);
+            provoked.addTag(OverpoweredMobs.HORDE_TAG);
+            provoked.getRandom().setSeed(7);
+            provoked.setPos(player.position().add(-5, 0, 0));
+            for (int i = 0; i < 100 && provoked.getTarget() == null; i++) provoked.tick();
+            test.assertTrue(provoked.getTarget() == player, "Missing automatic target for provocation control");
+            if (stare) {
+                player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+                for (int i = 1; i <= 5; i++) {
+                    player.lookAt(EntityAnchorArgument.Anchor.EYES, provoked.getEyePosition());
+                    provoked.tick();
+                    test.assertTrue(((NeutralMob) provoked).isAngry() == (i == 5), "Unexpected stare delay " + i);
+                }
+                player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.CARVED_PUMPKIN));
+            } else {
+                provoked.hurtServer(level, level.damageSources().playerAttack(player), 1);
+                provoked.tick();
+            }
+            Mob restored = ServerBench.create("enderman", 2);
+            restored.restoreFrom(provoked);
+            test.assertTrue(((NeutralMob) restored).isAngry(), "Genuine anger lost across save");
+        }
         player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
     }
 

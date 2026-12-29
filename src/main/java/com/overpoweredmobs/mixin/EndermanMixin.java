@@ -27,7 +27,6 @@ public abstract class EndermanMixin extends Monster {
 
     @Unique private EndermanAggroGoal opmAutomatic;
     @Shadow private boolean isBeingStaredBy(Player player) { throw new AssertionError(); }
-    @Shadow public abstract boolean hasBeenStaredAt();
 
     protected EndermanMixin(EntityType<? extends Monster> type, Level level) {
         super(type, level);
@@ -47,8 +46,8 @@ public abstract class EndermanMixin extends Monster {
     @WrapWithCondition(method = "aiStep", at = @At(value = "INVOKE", target = MinecraftCompat.ANGER_UPDATE))
     private boolean updateRealAnger(@Coerce Object enderman, ServerLevel level, boolean refresh) {
         if (!(getTarget() instanceof Player player) || opmAutomatic == null || !opmAutomatic.owns(player)) return true;
-        return ((NeutralMob) enderman).isAngry() || getLastHurtByMob() == player || hasBeenStaredAt()
-            || (player.level() == level && isBeingStaredBy(player));
+        return ((NeutralMob) enderman).isAngry() || getLastHurtByMob() == player
+            || opmAutomatic.sustainedStare(player.level() == level && isBeingStaredBy(player));
     }
 
     @Inject(method = "isSensitiveToWater", at = @At("HEAD"), cancellable = true)

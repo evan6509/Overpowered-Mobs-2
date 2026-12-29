@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.spongepowered.asm.mixin.Mixin;
@@ -38,6 +39,17 @@ public class MobAttributesMixin {
     private void preventBoostedEquipmentDrops(ServerLevel level, DamageSource source,
         boolean killedByPlayer, CallbackInfo ci) {
         EquipmentHelper.suppressEquipmentDrops((Mob) (Object) this);
+    }
+
+    // Vanilla cures process preserved equipment inside the conversion callback,
+    // before the conversion RETURN hook can clear inherited combat state.
+    @Inject(method = "dropPreservedEquipment(Lnet/minecraft/server/level/ServerLevel;Ljava/util/function/Predicate;)Ljava/util/Set;",
+        at = @At("HEAD"))
+    private void protectCuredEquipment(CallbackInfoReturnable<?> cir) {
+        if (!((Object) this instanceof ZombieVillager zombie) || !OverpoweredMobs.isElite(zombie)) return;
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            if (EquipmentHelper.hasLegacyGear(zombie, slot)) zombie.setDropChance(slot, 0);
+        }
     }
 
     // Let the normal mob cap, distance rules and idle timer apply to generated riders.

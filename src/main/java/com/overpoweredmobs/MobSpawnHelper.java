@@ -90,7 +90,7 @@ public final class MobSpawnHelper {
             applyHorde(mob);
             return;
         }
-        if (!OverpoweredMobs.applyBoosts(mob)) return;
+        if (!OverpoweredMobs.tryApplyBoosts(mob)) return;
         if (mob instanceof Creeper creeper
             && (config.isTestMode() || mob.getRandom().nextDouble() < config.getChargedCreeperChance())) {
             CreeperHelper.setPowered(creeper);
@@ -124,7 +124,7 @@ public final class MobSpawnHelper {
         if (!OverpoweredMobs.isSupportedMonster(converted.getType())
             || !OverpoweredMobs.isSupportedMonster(source.getType())) return;
         if (boosted) {
-            if (!OverpoweredMobs.applyBoosts(converted)) return;
+            if (!OverpoweredMobs.tryApplyBoosts(converted)) return;
             if (OverpoweredMobs.isElite(source)) OverpoweredMobs.applyElite(converted);
         } else {
             applyHorde(converted);

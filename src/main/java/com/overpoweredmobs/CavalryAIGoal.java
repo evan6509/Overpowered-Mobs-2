@@ -18,25 +18,32 @@ public class CavalryAIGoal extends Goal {
     private final Mob mount;
     private final boolean diveBomb;
     private int pathUpdateCooldown;
+    private LivingEntity assignedTarget;
 
     public CavalryAIGoal(Mob rider, Mob mount) {
         this.rider = rider;
         this.mount = mount;
         this.diveBomb = rider instanceof Creeper && mount instanceof Phantom;
-        setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        // Ghasts aim their projectile using the vanilla LOOK goal.
+        setFlags(mount instanceof Ghast ? EnumSet.of(Flag.MOVE) : EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
     public boolean isFor(Mob rider) {
         return this.rider == rider;
     }
 
+    public boolean attached() {
+        return rider.isAlive() && mount.isAlive() && rider.getVehicle() == mount && rider.level() == mount.level();
+    }
+
+    private LivingEntity currentTarget() {
+        LivingEntity target = attached() ? rider.getTarget() : null;
+        return target != null && target.isAlive() && target.level() == mount.level() ? target : null;
+    }
+
     @Override
     public boolean canUse() {
-        return rider.isAlive()
-            && mount.isAlive()
-            && rider.getVehicle() == mount
-            && rider.getTarget() != null
-            && rider.getTarget().isAlive();
+        return currentTarget() != null;
     }
 
     @Override
@@ -51,10 +58,15 @@ public class CavalryAIGoal extends Goal {
 
     @Override
     public void tick() {
-        LivingEntity target = rider.getTarget();
-        if (target == null) return;
-
-        mount.setTarget(target);
+        LivingEntity target = currentTarget();
+        if (target == null) {
+            stop();
+            return;
+        }
+        if (mount.getTargetUnchecked() != target) {
+            mount.setTarget(target);
+            assignedTarget = target;
+        }
         if (pathUpdateCooldown > 0) {
             pathUpdateCooldown--;
             return;
@@ -80,6 +92,8 @@ public class CavalryAIGoal extends Goal {
     public void stop() {
         pathUpdateCooldown = 0;
         mount.getNavigation().stop();
+        if (assignedTarget != null && mount.getTargetUnchecked() == assignedTarget) mount.setTarget(null);
+        assignedTarget = null;
     }
 
     @Override

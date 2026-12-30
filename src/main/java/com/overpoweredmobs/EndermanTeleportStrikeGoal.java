@@ -38,7 +38,7 @@ public class EndermanTeleportStrikeGoal extends Goal {
         if (level.getGameTime() < nextStrikeTick) return false;
 
         LivingEntity target = enderman.getTarget();
-        if (target == null || !target.isAlive()) return false;
+        if (target == null || !target.isAlive() || target.level() != level) return false;
 
         double distance = enderman.distanceToSqr(target);
         double min = config.getEndermanTeleportMinRange();
@@ -55,9 +55,9 @@ public class EndermanTeleportStrikeGoal extends Goal {
     public void start() {
         OverpoweredConfig config = OverpoweredMobs.getConfig();
         if (!(enderman.level() instanceof ServerLevel level)) return;
-        nextStrikeTick = level.getGameTime() + config.getEndermanTeleportCooldown();
         LivingEntity target = enderman.getTarget();
-        if (target == null || !target.isAlive()) return;
+        if (target == null || !target.isAlive() || target.level() != level) return;
+        nextStrikeTick = level.getGameTime() + config.getEndermanTeleportCooldown();
 
         Vec3 destination = findDestination(level, target);
         if (destination == null) return;

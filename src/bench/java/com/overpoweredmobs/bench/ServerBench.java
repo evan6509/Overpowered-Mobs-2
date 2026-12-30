@@ -1,6 +1,8 @@
 package com.overpoweredmobs.bench;
 
 import com.mojang.authlib.GameProfile;
+import com.overpoweredmobs.OverpoweredMobs;
+import net.fabricmc.loader.api.FabricLoader;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -9,6 +11,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -83,12 +86,18 @@ public final class ServerBench {
     // Runs once every arena chunk is ticking; chunk loading is asynchronous and would vary the start.
     private static void spawnMobs() {
         level.getRandom().setSeed(7);
-        for (var entity : level.getAllEntities()) if (entity != player) entity.discard();
+        // Discard removes entities from the live lookup immediately.
+        var existing = new ArrayList<net.minecraft.world.entity.Entity>();
+        level.getAllEntities().forEach(existing::add);
+        for (var entity : existing) if (entity != player) entity.discard();
         String[] ids = KINDS.split(",");
         for (int i = 0; i < MOBS; i++) {
             Mob mob = create("minecraft:" + ids[i % ids.length], i);
             if (MODE.equals("boosted")) mob.addTag("opm_stronghold_boost");
-            if (MODE.equals("horde")) mob.addTag("opm_horde");
+            if (MODE.equals("horde") && FabricLoader.getInstance().isModLoaded(OverpoweredMobs.MOD_ID)) {
+                OverpoweredMobs.getConfig().setTestMode(false);
+                OverpoweredMobs.getConfig().setMobAttribute(mob.getType(), "spawnchance", 0);
+            }
             // Mobs hit each other but nobody dies, so the mob count stays constant.
             mob.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 1_000_000, 10));
             mob.getRandom().setSeed((i + 1) * 0x9E3779B97F4A7C15L);
@@ -145,6 +154,27 @@ public final class ServerBench {
         level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
         player.setGameMode(GameType.SURVIVAL);
         holdPlayer();
+    }
+
+    static int eventCount(int event) {
+        channel.runPendingTasks();
+        channel.flushOutbound();
+        int count = 0;
+        for (Object message : channel.outboundMessages()) {
+            if (message instanceof ClientboundLevelEventPacket packet && packet.getType() == event) count++;
+        }
+        return count;
+    }
+
+    static ServerPlayer addPeer() {
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "peer");
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer peer = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, peer, cookie);
+        peer.setGameMode(GameType.SURVIVAL);
+        return peer;
     }
 
     private static void holdPlayer() {

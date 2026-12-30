@@ -135,7 +135,8 @@ if (project.hasProperty("bench")) {
             bench {
                 server()
                 source sourceSets.bench
-                runDir "build/${smoke ? 'smoke' : 'bench'}-run/${minecraftVersion}"
+                // Cache checks mutate blocks, and GameTest saves its world on shutdown.
+                runDir(smoke ? "build/smoke-run/${minecraftVersion}/${UUID.randomUUID()}" : "build/bench-run/${minecraftVersion}")
                 if (smoke) property "opm.bench.jar", modJar.get().archiveFile.get().asFile.absolutePath
                 property "fabric-api.gametest"
                 property "fabric-api.gametest.filter", "opmbench:*"

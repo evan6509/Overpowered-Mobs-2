@@ -19,16 +19,16 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 - **OP Enchanted Gear** — Equippable mobs get full netherite armor (Protection X) + OP weapons — equipped gear never drops, including from elites. Pillagers retain crossbows and illusioners retain bows
 - **Custom Weapon Config** — Per-mob weapon + enchantment overrides (Drowned defaults to Trident + Impaling X)
 - **Piglin Gold Armor** — Piglins get gold armor instead of netherite; brutes have 50% gear chance
-- **Ranged Attack Speed** — Boosted skeletons, strays, bogged, and parched shoot faster
+- **Ranged Attack Speed** — Boosted skeletons, strays, bogged, and parched read `rangedAttackSpeedMultiplier` after each shot. Bows retain the vanilla 20-tick draw and at least one cooldown tick. Boosted ghasts use the same multiplier, with a maximum of 30× so the warning and shot occupy separate ticks.
 - **Shield Gear** — Equippable hostile mobs can roll a vanilla shield in the off hand
 - **Second Life** — A rare totem roll lets a hostile mob survive one lethal hit
 
 ### Mobs
 - **Charged Creepers** — Configurable chance (default 100%) for creepers to spawn visually charged
-- **Cavalry Mounts** — Hostile mobs can spawn riding mounts (zombie on chicken, creeper on phantom, wither skeleton on ghast, skeleton types on skeleton horses)
+- **Cavalry Mounts** — Hostile mobs can spawn riding mounts (zombie on chicken, creeper on phantom, wither skeleton on ghast, skeleton types on skeleton horses). New automatically generated skeleton horsemen count toward the normal hostile cap. Unclaimed horses can despawn after their rider disappears. Riding, saddling, naming, equipping or leashing a horse protects it. Horses from older saves without the new origin marker and `/opm cavalry` mounts are exempt.
 - **Skeleton Horsemen** — Skeletons, strays, bogged, and parched can spawn on skeleton horses (20%)
 - **Zombie Piñata** — Zombies explode into baby zombies on player kill (1% base, 75% when densely packed)
-- **Evil Bunnies** — All rabbits spawn as the killer variant
+- **Evil Bunnies** — Spawned, bred and previously saved rabbits become the killer variant when enabled.
 - **Silverfish Speed** — Configurable extra speed for silverfish (default 1.0×, disabled)
 - **Shulker Levitation** — Doubled levitation duration from shulker bullets
 - **Parched** — Desert skeleton variant gets a bow like other skeletons
@@ -57,7 +57,7 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 ## Config
 
 `config/overpoweredmobs.json` is auto-generated on first launch.
-Invalid config files are preserved. Failed reloads retain the current settings and report an error; an invalid file at startup uses defaults in memory until the file is corrected. Saves use atomic replacement where supported.
+Invalid config files are preserved. A failed reload keeps the active settings. An invalid file at startup uses in-memory defaults. After either failure, `/opm set` and `/opm test` cannot save until you correct the file and run `/opm reload`. An explicit `/opm reset` replaces the file with defaults. Saves use atomic replacement.
 Per-mob entries inherit the stat multipliers in `defaults` unless they specify an override.
 Explicit per-mob multipliers in older configs are preserved, even when they match shipped defaults. Remove a per-mob field to make it inherit the global value.
 The global `spawnChance` defaults to `0.2` (20%). Existing configs keep their saved value; set the top-level `spawnChance` to `0.2` and run `/opm reload` to apply the new rate. Per-mob `spawnChance` overrides still take precedence.
@@ -82,21 +82,34 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
   "enableGear": true,
   "enableCavalry": true,
   "enablePinata": true,
+  "testMode": false,
   "enableBossBar": true,
+  "bossBarRange": 32.0,
   "enableMobNames": true,
   "enableAlertSound": true,
   "enableAggro": true,
+  "aggroFollowRange": 128.0,
   "enableDistanceSpeed": true,
   "aggroCloseSpeed": 5.6,
   "aggroFarSpeed": 8.4,
   "aggroSlowRange": 10.0,
   "enableEvilBunnies": true,
   "enablePiglinHive": true,
+  "piglinHiveChance": 0.1,
+  "piglinHiveRange": 32.0,
   "enableStrongholdMobs": true,
+  "strongholdMobCount": 8,
   "enableAngryWolves": true,
   "enableAngryEndermen": true,
   "enableWaterEndermen": true,
   "chargedCreeperChance": 1.0,
+  "rangedAttackSpeedMultiplier": 2.0,
+  "ghastExplosionMultiplier": 3.0,
+  "piglinBruteGearChance": 0.5,
+  "silverfishSpeedMultiplier": 1.0,
+  "shulkerLevitationDurationMultiplier": 2.0,
+  "hordeSpeedMultiplier": 1.0,
+  "hordeFollowRangeMultiplier": 3.0,
   "spawnChance": 0.2,
   "enableEndermanTeleportStrike": true,
   "endermanTeleportCooldown": 100,
@@ -120,7 +133,14 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
   "eliteSpeedMultiplier": 1.25,
   "eliteArmorMultiplier": 2.0,
   "eliteFollowRangeMultiplier": 1.5,
-  "defaults": { ... },
+  "defaults": {
+    "healthMultiplier": 2.0,
+    "damageMultiplier": 2.0,
+    "speedMultiplier": 1.0,
+    "armorMultiplier": 2.0,
+    "followRangeMultiplier": 2.0,
+    "xpMultiplier": 3.0
+  },
   "mobs": {
     "minecraft:pillager": { "spawnChance": 0.4 },
     "minecraft:creeper": { "spawnChance": 0.5 },
@@ -130,9 +150,7 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
       "weaponEnchantments": { "minecraft:impaling": 10 }
     }
   },
-  "dimensions": {
-    "minecraft:the_nether": 0.5
-  },
+  "dimensions": {},
   "cavalry": [
     { "rider": "minecraft:zombie", "mount": "minecraft:chicken", "chance": 0.15, "baby": true },
     { "rider": "minecraft:creeper", "mount": "minecraft:phantom", "chance": 0.03, "baby": false },
@@ -187,7 +205,7 @@ Use Java 25. Running `./gradlew build` keeps the original Minecraft 26.2 default
 
 Installable JARs appear in `build/libs/overpoweredmobs-<version>+mc<minecraft>-b<build_number>.jar`. The build number is the Git commit count. The `-sources.jar` files contain source code only.
 
-To run the packaged mod in an isolated Fabric GameTest world, use the smoke test. It checks permissions, sword delivery, config reload, cavalry, and mob behavior. Its world and config stay under `build/smoke-run/<minecraft>`.
+To run the packaged mod in an isolated Fabric GameTest world, use the smoke test. It checks permissions, sword delivery, invalid config recovery, real horde initialization, cavalry cleanup, piglin gear, conversions, Enderman targeting, ranged attack timing, Warden vibrations and path-cache correctness. The recovery cases intentionally log config errors. Each invocation uses a new disposable world and config under `build/smoke-run/<minecraft>/<run-id>`.
 
 ```bash
 ./gradlew runBench -Pbench -PbenchSmoke -Pminecraft_version=26.3

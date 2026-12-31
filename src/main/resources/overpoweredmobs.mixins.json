@@ -5,6 +5,7 @@
     "mixins": [
         "MobAttributesMixin",
         "GhastCavalryMeleeMixin",
+        "CavalryMeleeGoalMixin",
         "SpecialAttackDamageMixin",
         "RavagerRoarDamageMixin",
         "MagmaCubeDamageMixin",
@@ -16,6 +17,7 @@
         "LargeFireballMixin",
         "GhastChargeMixin",
         "PiglinHiveMixin",
+        "PiglinEquipmentMixin",
         "ShulkerBulletMixin",
         "RabbitMixin",
         "StrongholdMobTriggerMixin",

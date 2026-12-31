@@ -7,6 +7,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.DropChances;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.animal.equine.SkeletonHorse;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
@@ -54,9 +56,7 @@ public final class MobSpawnHelper {
                 }
             }
         }
-        Component name = mob.getCustomName();
-        if (Component.literal("\u00A7c\u26A1 Overpowered ").append(mob.getType().getDescription()).equals(name)
-            || Component.literal("\u00A75\u00A7l\u2620 Elite ").append(mob.getType().getDescription()).equals(name)) {
+        if (hasGeneratedName(mob)) {
             mob.setCustomName(null);
             mob.setCustomNameVisible(false);
         }
@@ -69,6 +69,12 @@ public final class MobSpawnHelper {
         if (mob.getHealth() > mob.getMaxHealth()) mob.setHealth(mob.getMaxHealth());
     }
 
+    public static boolean hasGeneratedName(Mob mob) {
+        Component name = mob.getCustomName();
+        return name != null && (Component.literal("\u00A7c\u26A1 Overpowered ").append(mob.getType().getDescription()).equals(name)
+            || Component.literal("\u00A75\u00A7l\u2620 Elite ").append(mob.getType().getDescription()).equals(name));
+    }
+
     // First tick reaches overrides that never call Mob.finalizeSpawn and runs after sizing.
     public static void initialize(Mob mob, ServerLevel level) {
         if (!OverpoweredMobs.isSupportedMonster(mob.getType())
@@ -78,16 +84,17 @@ public final class MobSpawnHelper {
         OverpoweredConfig config = OverpoweredMobs.getConfig();
         boolean stronghold = mob.entityTags().contains(OverpoweredMobs.STRONGHOLD_BOOST_TAG);
         mob.removeTag(OverpoweredMobs.STRONGHOLD_BOOST_TAG);
+        if (mob.entityTags().size() >= Entity.MAX_ENTITY_TAG_COUNT) return;
         if (!stronghold && !config.isTestMode()
             && mob.getRandom().nextDouble() >= config.getSpawnChanceFor(mob.getType())) {
             applyHorde(mob);
             return;
         }
+        if (!OverpoweredMobs.tryApplyBoosts(mob)) return;
         if (mob instanceof Creeper creeper
             && (config.isTestMode() || mob.getRandom().nextDouble() < config.getChargedCreeperChance())) {
             CreeperHelper.setPowered(creeper);
         }
-        OverpoweredMobs.applyBoosts(mob);
         OverpoweredMobs.tryApplyElite(mob);
         if (config.isEnableGear()) EquipmentHelper.equipOPGear(mob, level.registryAccess());
         if (mob instanceof AbstractSkeleton skeleton) skeleton.reassessWeaponGoal();
@@ -100,8 +107,7 @@ public final class MobSpawnHelper {
     }
 
     public static void restoreConversion(Mob source, Mob converted) {
-        if (converted == null || !OverpoweredMobs.isSupportedMonster(converted.getType())
-            || converted.entityTags().contains(OverpoweredMobs.CAVALRY_MOUNT_TAG)) return;
+        if (converted == null || converted.entityTags().contains(OverpoweredMobs.CAVALRY_MOUNT_TAG)) return;
         boolean boosted = source.entityTags().contains(OverpoweredMobs.BOOSTED_TAG);
         boolean horde = source.entityTags().contains(OverpoweredMobs.HORDE_TAG);
         if (!boosted && !horde) return;
@@ -110,8 +116,15 @@ public final class MobSpawnHelper {
         converted.removeTag(OverpoweredMobs.BOOSTED_TAG);
         converted.removeTag(OverpoweredMobs.HORDE_TAG);
         converted.removeTag(OverpoweredMobs.ELITE_TAG);
+        if (hasGeneratedName(source) && source.getCustomName().equals(converted.getCustomName())) {
+            converted.setCustomName(null);
+            converted.setCustomNameVisible(false);
+        }
+        // Cures and reinfections must not carry combat state through a non-monster.
+        if (!OverpoweredMobs.isSupportedMonster(converted.getType())
+            || !OverpoweredMobs.isSupportedMonster(source.getType())) return;
         if (boosted) {
-            OverpoweredMobs.applyBoosts(converted);
+            if (!OverpoweredMobs.tryApplyBoosts(converted)) return;
             if (OverpoweredMobs.isElite(source)) OverpoweredMobs.applyElite(converted);
         } else {
             applyHorde(converted);
@@ -121,6 +134,7 @@ public final class MobSpawnHelper {
     }
 
     private static void applyHorde(Mob mob) {
+        if (!mob.addTag(OverpoweredMobs.HORDE_TAG)) return;
         OverpoweredConfig config = OverpoweredMobs.getConfig();
         var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         Identifier modifier = Identifier.fromNamespaceAndPath(OverpoweredMobs.MOD_ID, "horde_stats");
@@ -129,7 +143,6 @@ public final class MobSpawnHelper {
         var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow != null) follow.addOrReplacePermanentModifier(new AttributeModifier(modifier,
             config.getHordeFollowRangeMultiplier() - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-        mob.addTag(OverpoweredMobs.HORDE_TAG);
     }
 
     private static void trySpawnCavalry(Mob rider, ServerLevel level) {
@@ -146,7 +159,11 @@ public final class MobSpawnHelper {
             var entity = mountType.create(level, EntitySpawnReason.JOCKEY);
             if (!(entity instanceof Mob mount)) continue;
             mount.setPos(rider.position());
-            mount.addTag(OverpoweredMobs.CAVALRY_MOUNT_TAG);
+            if (!mount.addTag(OverpoweredMobs.CAVALRY_MOUNT_TAG)) continue;
+            if (mount instanceof SkeletonHorse && rider instanceof AbstractSkeleton
+                && !rider.isPersistenceRequired() && (!rider.hasCustomName() || hasGeneratedName(rider))) {
+                mount.addTag(CavalryHelper.NATURAL_HORSE_TAG);
+            }
             mount.finalizeSpawn(level, level.getCurrentDifficultyAt(mount.blockPosition()), EntitySpawnReason.JOCKEY, null);
             boolean wasBaby = rider instanceof Zombie zombie && zombie.isBaby();
             if (entry.baby() && rider instanceof Zombie zombie) zombie.setBaby(true);

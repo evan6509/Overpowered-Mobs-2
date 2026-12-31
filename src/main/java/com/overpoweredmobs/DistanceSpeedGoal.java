@@ -21,6 +21,9 @@ public class DistanceSpeedGoal extends Goal {
     private final Mob mob;
     private final double referenceSpeed;
     private double currentModifier;
+    private int sampleTick = -1;
+    private double distanceSquared = -1;
+    private static final double EPSILON = 1.0e-6;
 
     @SuppressWarnings("unchecked")
     public DistanceSpeedGoal(Mob mob) {
@@ -31,48 +34,32 @@ public class DistanceSpeedGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        if (!(mob.level() instanceof ServerLevel level)) return false;
-        Player nearest = findNearestPlayer(level);
-        return OverpoweredMobs.getConfig().isEnableDistanceSpeed()
-            && nearest != null
-            && mob.isAlive();
+        return mob.isAlive() && referenceSpeed > 0 && OverpoweredMobs.getConfig().isEnableDistanceSpeed()
+            && mob.level() instanceof ServerLevel level && sampleDistance(level) >= 0;
     }
 
     @Override
     public boolean canContinueToUse() {
-        if (!(mob.level() instanceof ServerLevel level)) return false;
-        Player nearest = findNearestPlayer(level);
-        return OverpoweredMobs.getConfig().isEnableDistanceSpeed()
-            && nearest != null
-            && mob.isAlive();
+        return canUse();
     }
 
     @Override
     public void tick() {
-        if (!(mob.level() instanceof ServerLevel level)) return;
-
-        Player player = findNearestPlayer(level);
-        if (player == null) return;
-
+        if (!canUse()) return;
         OverpoweredConfig config = OverpoweredMobs.getConfig();
-        double dist = mob.distanceTo(player);
-        double targetMps = (dist >= config.getAggroSlowRange())
-            ? config.getAggroFarSpeed() : config.getAggroCloseSpeed();
+        double range = config.getAggroSlowRange();
+        double targetMps = distanceSquared >= range * range ? config.getAggroFarSpeed() : config.getAggroCloseSpeed();
         var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed == null) return;
 
-        speed.removeModifier(SPEED_MODIFIER_ID);
-        if (referenceSpeed <= 0.0) return;
-
-        double targetAttributeValue = targetMps / TICKS_PER_SECOND;
         // Normalize against vanilla speed so configured boosts and potion effects still apply.
-        double targetModifier = targetAttributeValue / referenceSpeed - 1.0;
-        currentModifier += (targetModifier - currentModifier) * SMOOTHING;
+        double target = targetMps / TICKS_PER_SECOND / referenceSpeed - 1.0;
+        double delta = target - currentModifier;
+        currentModifier = Math.abs(delta) < EPSILON ? target : currentModifier + delta * SMOOTHING;
+        var previous = speed.getModifier(SPEED_MODIFIER_ID);
+        if (previous != null && previous.amount() == currentModifier) return;
         speed.addOrUpdateTransientModifier(new AttributeModifier(
-            SPEED_MODIFIER_ID,
-            currentModifier,
-            AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
-        ));
+            SPEED_MODIFIER_ID, currentModifier, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
 
     @Override
@@ -80,6 +67,7 @@ public class DistanceSpeedGoal extends Goal {
         var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) speed.removeModifier(SPEED_MODIFIER_ID);
         currentModifier = 0.0;
+        sampleTick = -1;
     }
 
     @Override
@@ -87,9 +75,14 @@ public class DistanceSpeedGoal extends Goal {
         return true;
     }
 
-    private Player findNearestPlayer(ServerLevel level) {
+    // Cache a number, never a player reference, across goal selection and this tick.
+    private double sampleDistance(ServerLevel level) {
+        if (sampleTick == mob.tickCount) return distanceSquared;
+        sampleTick = mob.tickCount;
         double followRange = mob.getAttributeValue(Attributes.FOLLOW_RANGE);
         double searchRange = Math.max(OverpoweredMobs.getConfig().getAggroSlowRange() + 10.0, followRange);
-        return level.getNearestPlayer(mob, searchRange);
+        Player nearest = level.getNearestPlayer(mob, searchRange);
+        distanceSquared = nearest == null ? -1 : mob.distanceToSqr(nearest);
+        return distanceSquared;
     }
 }

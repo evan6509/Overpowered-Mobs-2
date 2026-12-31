@@ -27,14 +27,22 @@ final class PathTypeCheck {
 
     static void run(ServerLevel level, BlockPos center, Mob mob) {
         timePaths(level, center);
+        compareTypes(level, center, mob, 12, 40, 1500);
+        comparePaths(level, center);
+    }
+
+    static void smoke(ServerLevel level, BlockPos center, Mob mob) {
+        compareTypes(level, center, mob, 3, 9, 100);
+    }
+
+    private static void compareTypes(ServerLevel level, BlockPos center, Mob mob, int rounds, int radius, int changes) {
         Random random = new Random(3);
         WalkNodeEvaluator evaluator = new WalkNodeEvaluator();
         long compared = 0;
-        long wrong = 0;
         Map<PathType, Integer> seen = new EnumMap<>(PathType.class);
-        for (int round = 0; round < 12; round++) {
-            for (int i = 0; i < 1500; i++) {
-                BlockPos pos = center.offset(random.nextInt(81) - 40, random.nextInt(9), random.nextInt(81) - 40);
+        for (int round = 0; round < rounds; round++) {
+            for (int i = 0; i < changes; i++) {
+                BlockPos pos = center.offset(random.nextInt(-radius, radius + 1), random.nextInt(9), random.nextInt(-radius, radius + 1));
                 // Send the update, keep the shape, and skip drops, so the block stays as placed.
                 level.setBlock(pos, BLOCKS[random.nextInt(BLOCKS.length)].defaultBlockState(), 2 | 16 | 32);
             }
@@ -43,18 +51,24 @@ final class PathTypeCheck {
             PathfindingContext stored = new PathfindingContext(
                 new PathNavigationRegion(level, center.offset(-60, -20, -60), center.offset(60, 20, 60)), mob);
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            for (int x = -42; x <= 42; x++) for (int z = -42; z <= 42; z++) for (int y = -1; y <= 10; y++) {
+            int edge = radius + 2;
+            for (int x = -edge; x <= edge; x++) for (int z = -edge; z <= edge; z++) for (int y = -1; y <= 10; y++) {
                 pos.set(center.getX() + x, center.getY() + y, center.getZ() + z);
                 PathType expected = WalkNodeEvaluator.getPathTypeStatic(vanilla, pos);
                 // The instance method is what searches call, and where stored types are used.
                 PathType actual = evaluator.getPathType(stored, pos.getX(), pos.getY(), pos.getZ());
                 seen.merge(expected, 1, Integer::sum);
                 compared++;
-                if (expected != actual) wrong++;
+                requireMatch(pos, expected, actual);
             }
         }
-        comparePaths(level, center);
-        System.out.printf("BENCH verify positions=%d mismatches=%d types=%s%n", compared, wrong, seen);
+        System.out.printf("BENCH verify positions=%d mismatches=0 types=%s%n", compared, seen);
+    }
+
+    static void requireMatch(BlockPos pos, PathType expected, PathType actual) {
+        if (expected != actual) {
+            throw new IllegalStateException("Path type mismatch at " + pos + ", expected " + expected + ", got " + actual);
+        }
     }
 
     // Identical searches in every build: boosted range, target out of reach on the ledge.

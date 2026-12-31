@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -139,6 +140,53 @@ public final class EquipmentHelper {
     private static void setSlot(Mob mob, EquipmentSlot slot, ItemStack stack) {
         mob.setItemSlot(slot, stack);
         mob.setDropChance(slot, 0.0f);
+    }
+
+    /** Old elites saved generated equipment with the same 2.0 chance as picked-up items. */
+    public static boolean hasLegacyGear(Mob mob, EquipmentSlot slot) {
+        if (!OverpoweredMobs.isElite(mob) || !mob.entityTags().contains(OverpoweredMobs.BOOSTED_TAG)
+            || mob.getDropChances().byEquipment(slot) != 2.0f) return false;
+        ItemStack stack = mob.getItemBySlot(slot);
+        if (stack.isEmpty() || stack.getCount() != 1 || stack.has(DataComponents.CUSTOM_NAME)) return false;
+        // A cure should return ordinary pickups even when they exactly match old gear.
+        // Piglin barter has its own requirement to keep generated shields and weapons.
+        if (mob instanceof ZombieVillager && couldBeOrdinaryPickup(mob, slot, stack)) return false;
+        ItemStack pristine = stack.copy();
+        if (pristine.isDamageableItem()) pristine.setDamageValue(0);
+        var enchants = mob.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        if (slot == EquipmentSlot.OFFHAND) {
+            return (stack.is(Items.SHIELD) || stack.is(Items.TOTEM_OF_UNDYING))
+                && ItemStack.isSameItemSameComponents(pristine, new ItemStack(stack.getItem()));
+        }
+        if (slot == EquipmentSlot.MAINHAND) {
+            if (stack.is(Items.NETHERITE_SWORD) && ItemStack.isSameItemSameComponents(pristine,
+                enchanted(enchants, Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 10, Enchantments.FIRE_ASPECT, 3))) return true;
+            var cfg = OverpoweredMobs.getConfig().getFor(mob.getType());
+            if (cfg.weapon() == null || !BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(Identifier.tryParse(cfg.weapon()))) {
+                return false;
+            }
+            var levels = cfg.weaponEnchantments();
+            ItemStack weapon = levels == null || levels.isEmpty() ? new ItemStack(stack.getItem())
+                : enchanted(levels, stack.getItem(), mob.registryAccess());
+            return ItemStack.isSameItemSameComponents(pristine, weapon);
+        }
+        Item armor = switch (slot) {
+            case HEAD -> Items.NETHERITE_HELMET;
+            case CHEST -> Items.NETHERITE_CHESTPLATE;
+            case LEGS -> Items.NETHERITE_LEGGINGS;
+            case FEET -> Items.NETHERITE_BOOTS;
+            default -> null;
+        };
+        return armor != null && stack.is(armor) && ItemStack.isSameItemSameComponents(pristine,
+            enchanted(enchants, armor, Enchantments.PROTECTION, 10));
+    }
+
+    private static boolean couldBeOrdinaryPickup(Mob mob, EquipmentSlot slot, ItemStack stack) {
+        // Vanilla picks shields up into the offhand, but totems into the main hand.
+        // The main hand can also receive armor that didn't replace an equipped piece.
+        if (slot != EquipmentSlot.MAINHAND && mob.getEquipmentSlotForItem(stack) != slot) return false;
+        return stack.getEnchantments().entrySet().stream()
+            .noneMatch(entry -> entry.getIntValue() > entry.getKey().value().getMaxLevel());
     }
 
     public static void suppressEquipmentDrops(Mob mob) {

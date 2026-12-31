@@ -3,11 +3,41 @@ package com.overpoweredmobs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.equine.SkeletonHorse;
+import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 
 public final class CavalryHelper {
+    // Only newly generated horsemen have known provenance. Old and /opm cavalry
+    // horses can be player property, so the generic mount tag alone never expires them.
+    static final String NATURAL_HORSE_TAG = "opm_natural_horse";
+
     private CavalryHelper() {}
+
+    private static boolean claimed(SkeletonHorse horse) {
+        return horse.isTrap() || horse.isPersistenceRequired() || horse.isLeashed() || horse.isPassenger()
+            || horse.getOwnerReference() != null || horse.hasCustomName()
+            || horse.getFirstPassenger() instanceof Player
+            || !horse.getItemBySlot(EquipmentSlot.SADDLE).isEmpty()
+            || !horse.getItemBySlot(EquipmentSlot.BODY).isEmpty();
+    }
+
+    private static boolean unclaimed(SkeletonHorse horse) {
+        return horse.entityTags().contains(NATURAL_HORSE_TAG) && isCavalryMount(horse) && !claimed(horse);
+    }
+
+    public static boolean naturalHorseman(Mob rider) {
+        return rider instanceof AbstractSkeleton && rider.getVehicle() instanceof SkeletonHorse horse
+            && unclaimed(horse) && !rider.isLeashed() && !rider.isPersistenceRequired()
+            && (!rider.hasCustomName() || MobSpawnHelper.hasGeneratedName(rider));
+    }
+
+    public static boolean abandonedHorse(Mob mount) {
+        return mount instanceof SkeletonHorse horse && !horse.isVehicle() && unclaimed(horse);
+    }
 
     public static boolean attachRider(Mob rider, Mob mount) {
         if (OverpoweredMobs.isExcludedMob(rider.getType()) || OverpoweredMobs.isExcludedMob(mount.getType())) return false;
@@ -27,12 +57,18 @@ public final class CavalryHelper {
     public static void tick(Mob mob) {
         if (OverpoweredMobs.isExcludedMob(mob.getType())) return;
         if (isCavalryMount(mob)) {
+            if (mob.level() instanceof ServerLevel) {
+                if (mob instanceof SkeletonHorse horse && horse.entityTags().contains(NATURAL_HORSE_TAG)
+                    && claimed(horse)) horse.removeTag(NATURAL_HORSE_TAG);
+                // Remove stopped goals too. A loaded mount otherwise owns its old rider indefinitely.
+                mob.getGoalSelector().removeAllGoals(goal -> goal instanceof CavalryAIGoal cavalry && !cavalry.attached());
+            }
             // Repair saved mounts even after their rider has died or dismounted.
             markChickenJockey(mob);
             syncMount(mob);
         }
 
-        if (!(mob.getVehicle() instanceof Mob mount)
+        if (!mob.isAlive() || !(mob.getVehicle() instanceof Mob mount)
             || !isCavalryMount(mount)) return;
 
         if (mob.level() instanceof ServerLevel) ensureGoal(mob, mount);
@@ -74,7 +110,7 @@ public final class CavalryHelper {
     }
 
     private static void syncRider(Mob rider, Mob mount) {
-        rider.getNavigation().stop();
+        if (!rider.getNavigation().isDone()) rider.getNavigation().stop();
         float mountYaw = Mth.wrapDegrees(mount.getYRot());
         rider.setYRot(mountYaw);
         rider.setYBodyRot(mountYaw);

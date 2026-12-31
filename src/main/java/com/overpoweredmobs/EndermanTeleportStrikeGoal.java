@@ -8,7 +8,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.particles.ParticleTypes;
@@ -21,10 +21,10 @@ public class EndermanTeleportStrikeGoal extends Goal {
     private static final double LANDING_MAX_RANGE = 2.5;
     private static final double STRIKE_RANGE = 3.5;
 
-    private final EnderMan enderman;
+    private final Monster enderman;
     private long nextStrikeTick;
 
-    public EndermanTeleportStrikeGoal(EnderMan enderman) {
+    public EndermanTeleportStrikeGoal(Monster enderman) {
         this.enderman = enderman;
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
@@ -38,7 +38,7 @@ public class EndermanTeleportStrikeGoal extends Goal {
         if (level.getGameTime() < nextStrikeTick) return false;
 
         LivingEntity target = enderman.getTarget();
-        if (target == null || !target.isAlive()) return false;
+        if (target == null || !target.isAlive() || target.level() != level) return false;
 
         double distance = enderman.distanceToSqr(target);
         double min = config.getEndermanTeleportMinRange();
@@ -55,9 +55,9 @@ public class EndermanTeleportStrikeGoal extends Goal {
     public void start() {
         OverpoweredConfig config = OverpoweredMobs.getConfig();
         if (!(enderman.level() instanceof ServerLevel level)) return;
-        nextStrikeTick = level.getGameTime() + config.getEndermanTeleportCooldown();
         LivingEntity target = enderman.getTarget();
-        if (target == null || !target.isAlive()) return;
+        if (target == null || !target.isAlive() || target.level() != level) return;
+        nextStrikeTick = level.getGameTime() + config.getEndermanTeleportCooldown();
 
         Vec3 destination = findDestination(level, target);
         if (destination == null) return;

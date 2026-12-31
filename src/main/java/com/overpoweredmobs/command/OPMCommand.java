@@ -5,13 +5,13 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.overpoweredmobs.MinecraftCompat;
 import com.overpoweredmobs.OverpoweredMobs;
 import com.overpoweredmobs.OverpoweredMobsLogger;
 import com.overpoweredmobs.CavalryHelper;
 import com.overpoweredmobs.config.OverpoweredConfig;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.server.permissions.Permissions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,6 +19,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.util.Unit;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -46,11 +48,11 @@ public class OPMCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("opm")
-            .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
+            .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_MODERATOR)))
             .then(Commands.literal("set")
-                .then(Commands.argument("mob", StringArgumentType.word())
-                    .then(Commands.argument("attribute", StringArgumentType.word())
-                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 100.0))
+                .then(Commands.argument("mob", CommandArguments.word())
+                    .then(Commands.argument("attribute", CommandArguments.word())
+                        .then(Commands.argument("value", CommandArguments.doubleArg(0.0, 100.0))
                             .executes(OPMCommand::executeSet)))))
             .then(Commands.literal("reload")
                 .executes(OPMCommand::executeReload))
@@ -63,8 +65,8 @@ public class OPMCommand {
             .then(Commands.literal("testsword")
                 .executes(OPMCommand::executeTestSword))
             .then(Commands.literal("cavalry")
-                .then(Commands.argument("rider", StringArgumentType.word())
-                    .then(Commands.argument("mount", StringArgumentType.word())
+                .then(Commands.argument("rider", CommandArguments.word())
+                    .then(Commands.argument("mount", CommandArguments.word())
                         .executes(OPMCommand::executeCavalry))))
         );
     }
@@ -205,7 +207,7 @@ public class OPMCommand {
             return 1;
         }
 
-        ItemEntity droppedSword = player.drop(sword, false);
+        ItemEntity droppedSword = MinecraftCompat.dropGift(player, sword);
         if (droppedSword == null) {
             ctx.getSource().sendFailure(Component.literal("Could not give you an OPM Test Sword"));
             return 0;

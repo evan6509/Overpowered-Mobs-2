@@ -1,6 +1,6 @@
 # Overpowered Mobs
 
-A Fabric mod for Minecraft 26.2 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more — all using only vanilla items for full client compatibility.
+A Fabric mod for Minecraft 26.2, 26.3, 26.4, and 26.4.1 that turns hostile mobs into formidable enemies with boosted stats, OP enchanted gear, charged creepers, cavalry mounts, boss bars, and more. It uses vanilla items for client compatibility.
 
 Fabric is the only supported platform. The experimental Paper port is discontinued and will receive no updates or testing.
 
@@ -19,16 +19,16 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 - **OP Enchanted Gear** — Equippable mobs get full netherite armor (Protection X) + OP weapons — equipped gear never drops, including from elites. Pillagers retain crossbows and illusioners retain bows
 - **Custom Weapon Config** — Per-mob weapon + enchantment overrides (Drowned defaults to Trident + Impaling X)
 - **Piglin Gold Armor** — Piglins get gold armor instead of netherite; brutes have 50% gear chance
-- **Ranged Attack Speed** — Boosted skeletons, strays, bogged, and parched shoot faster
+- **Ranged Attack Speed** — Boosted skeletons, strays, bogged, and parched read `rangedAttackSpeedMultiplier` after each shot. Bows retain the vanilla 20-tick draw and at least one cooldown tick. Boosted ghasts use the same multiplier, with a maximum of 30× so the warning and shot occupy separate ticks.
 - **Shield Gear** — Equippable hostile mobs can roll a vanilla shield in the off hand
 - **Second Life** — A rare totem roll lets a hostile mob survive one lethal hit
 
 ### Mobs
 - **Charged Creepers** — Configurable chance (default 100%) for creepers to spawn visually charged
-- **Cavalry Mounts** — Hostile mobs can spawn riding mounts (zombie on chicken, creeper on phantom, wither skeleton on ghast, skeleton types on skeleton horses)
+- **Cavalry Mounts** — Hostile mobs can spawn riding mounts (zombie on chicken, creeper on phantom, wither skeleton on ghast, skeleton types on skeleton horses). New automatically generated skeleton horsemen count toward the normal hostile cap. Unclaimed horses can despawn after their rider disappears. Riding, saddling, naming, equipping or leashing a horse protects it. Horses from older saves without the new origin marker and `/opm cavalry` mounts are exempt.
 - **Skeleton Horsemen** — Skeletons, strays, bogged, and parched can spawn on skeleton horses (20%)
 - **Zombie Piñata** — Zombies explode into baby zombies on player kill (1% base, 75% when densely packed)
-- **Evil Bunnies** — All rabbits spawn as the killer variant
+- **Evil Bunnies** — Spawned, bred and previously saved rabbits become the killer variant when enabled.
 - **Silverfish Speed** — Configurable extra speed for silverfish (default 1.0×, disabled)
 - **Shulker Levitation** — Doubled levitation duration from shulker bullets
 - **Parched** — Desert skeleton variant gets a bow like other skeletons
@@ -57,7 +57,7 @@ Previously enhanced giants are cleaned up on their first active server tick afte
 ## Config
 
 `config/overpoweredmobs.json` is auto-generated on first launch.
-Invalid config files are preserved. Failed reloads retain the current settings and report an error; an invalid file at startup uses defaults in memory until the file is corrected. Saves use atomic replacement where supported.
+Invalid config files are preserved. A failed reload keeps the active settings. An invalid file at startup uses in-memory defaults. After either failure, `/opm set` and `/opm test` cannot save until you correct the file and run `/opm reload`. An explicit `/opm reset` replaces the file with defaults. Saves use atomic replacement.
 Per-mob entries inherit the stat multipliers in `defaults` unless they specify an override.
 Explicit per-mob multipliers in older configs are preserved, even when they match shipped defaults. Remove a per-mob field to make it inherit the global value.
 The global `spawnChance` defaults to `0.2` (20%). Existing configs keep their saved value; set the top-level `spawnChance` to `0.2` and run `/opm reload` to apply the new rate. Per-mob `spawnChance` overrides still take precedence.
@@ -82,21 +82,34 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
   "enableGear": true,
   "enableCavalry": true,
   "enablePinata": true,
+  "testMode": false,
   "enableBossBar": true,
+  "bossBarRange": 32.0,
   "enableMobNames": true,
   "enableAlertSound": true,
   "enableAggro": true,
+  "aggroFollowRange": 128.0,
   "enableDistanceSpeed": true,
   "aggroCloseSpeed": 5.6,
   "aggroFarSpeed": 8.4,
   "aggroSlowRange": 10.0,
   "enableEvilBunnies": true,
   "enablePiglinHive": true,
+  "piglinHiveChance": 0.1,
+  "piglinHiveRange": 32.0,
   "enableStrongholdMobs": true,
+  "strongholdMobCount": 8,
   "enableAngryWolves": true,
   "enableAngryEndermen": true,
   "enableWaterEndermen": true,
   "chargedCreeperChance": 1.0,
+  "rangedAttackSpeedMultiplier": 2.0,
+  "ghastExplosionMultiplier": 3.0,
+  "piglinBruteGearChance": 0.5,
+  "silverfishSpeedMultiplier": 1.0,
+  "shulkerLevitationDurationMultiplier": 2.0,
+  "hordeSpeedMultiplier": 1.0,
+  "hordeFollowRangeMultiplier": 3.0,
   "spawnChance": 0.2,
   "enableEndermanTeleportStrike": true,
   "endermanTeleportCooldown": 100,
@@ -120,7 +133,14 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
   "eliteSpeedMultiplier": 1.25,
   "eliteArmorMultiplier": 2.0,
   "eliteFollowRangeMultiplier": 1.5,
-  "defaults": { ... },
+  "defaults": {
+    "healthMultiplier": 2.0,
+    "damageMultiplier": 2.0,
+    "speedMultiplier": 1.0,
+    "armorMultiplier": 2.0,
+    "followRangeMultiplier": 2.0,
+    "xpMultiplier": 3.0
+  },
   "mobs": {
     "minecraft:pillager": { "spawnChance": 0.4 },
     "minecraft:creeper": { "spawnChance": 0.5 },
@@ -130,9 +150,7 @@ Default per-mob boost chances are 50% for creepers, 40% for pillagers, and 100% 
       "weaponEnchantments": { "minecraft:impaling": 10 }
     }
   },
-  "dimensions": {
-    "minecraft:the_nether": 0.5
-  },
+  "dimensions": {},
   "cavalry": [
     { "rider": "minecraft:zombie", "mount": "minecraft:chicken", "chance": 0.15, "baby": true },
     { "rider": "minecraft:creeper", "mount": "minecraft:phantom", "chance": 0.03, "baby": false },
@@ -167,31 +185,47 @@ Run `/opm testsword` as a player to receive an unbreakable netherite **OPM Test 
 
 Drops remain dynamic: monster loot-table drops are multiplied by 1.2× without armor and 3× with armor. Equipped gear is excluded, and boosted mobs' armor and weapons never drop, including from elites.
 
+Curing a zombie villager returns picked-up equipment. Older elite saves used the same guaranteed drop chance for generated gear and pickups. Cures return ambiguous shields and ordinary configured weapons from those saves, even if the mod originally supplied them. Newly generated gear, identifiable legacy armor and weapons with above-limit enchantments, and legacy offhand totems stay out of cure drops.
+
 ## Downloads
 
-Download the installable Fabric JAR from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases/latest).
+Choose the Fabric JAR matching your exact Minecraft version from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases). Install only one Overpowered Mobs JAR. If your target has no published asset yet, build it locally.
 
-Changes are developed on `codex/development` and reviewed in a PR into `main`. Every successful push to `main` automatically publishes a new patch version and its JAR. Development pushes, PRs, and manual workflow runs only build and verify the mod.
+Changes are developed on `codex/development` and reviewed in a PR into `main`. Every successful push to `main` publishes a patch release with one verified JAR per Minecraft version. Development pushes, PRs, and manual workflow runs only build and verify the mod.
 
 Release numbering follows GitHub release history; `mod_version` in `gradle.properties` sets the local version and can request a higher release version. For custom release notes, add `.github/release-notes/v<version>.md`; otherwise, notes list the commits since the previous version.
 
 ## Build
 
+Use Java 25. Running `./gradlew build` keeps the original Minecraft 26.2 default. Select a different target with `-Pminecraft_version`. The matching Fabric dependencies come from `versions/<minecraft>.properties`.
+
 ```bash
-./gradlew build
+./gradlew build -Pminecraft_version=26.3
+./gradlew build -Pminecraft_version=26.4
+./gradlew build -Pminecraft_version=26.4.1
 ```
 
-Output: `build/libs/overpoweredmobs-<version>+mc26.2-b<build_number>.jar`
+Installable JARs appear in `build/libs/overpoweredmobs-<version>+mc<minecraft>-b<build_number>.jar`. The build number is the Git commit count. The `-sources.jar` files contain source code only.
 
-The JAR includes a build number from the git commit count. To deploy it to a local test server and remove older Overpowered Mobs JARs there, run:
+To run the packaged mod in an isolated Fabric GameTest world, use the smoke test. It checks permissions, sword delivery, invalid config recovery, real horde initialization, cavalry cleanup, piglin gear, conversions, Enderman targeting, ranged attack timing, Warden vibrations and path-cache correctness. The recovery cases intentionally log config errors. Each invocation uses a new disposable world and config under `build/smoke-run/<minecraft>/<run-id>`.
 
 ```bash
-./gradlew deployToTestServer -PtestServerModsDir="/path/to/server/mods"
+./gradlew runBench -Pbench -PbenchSmoke -Pminecraft_version=26.3
+```
+
+To deploy to a local test server and remove older Overpowered Mobs JARs there, specify the target version and the server's mods directory.
+
+```bash
+./gradlew deployToTestServer -Pminecraft_version=26.3 -PtestServerModsDir="/path/to/server/mods"
 ```
 
 ## Requirements
 
-- Minecraft 26.2
-- Fabric Loader 0.19.3+
-- Fabric API 0.154.2+
-- Java 25
+All builds require Java 25. Use the Fabric API build for your Minecraft version.
+
+| Minecraft | Minimum Fabric Loader | Fabric API used for the build |
+|---|---|---|
+| 26.2 | 0.19.3 | 0.154.2+26.2 |
+| 26.3 | 0.20.1 | 0.170.0+26.3 |
+| 26.4 | 0.20.1 | 0.169.4+26.4 |
+| 26.4.1 | 0.20.1 | 0.170.1+26.4.1 |

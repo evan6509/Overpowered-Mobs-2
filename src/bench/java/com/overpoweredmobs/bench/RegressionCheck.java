@@ -37,6 +37,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Ghast;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.monster.piglin.PiglinAi;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.entity.projectile.hurtingprojectile.LargeFireball;
@@ -66,7 +67,7 @@ final class RegressionCheck {
         try {
             var checks = new RegressionCheck(test, player, center);
             checks.persistence();
-            checks.legacyCure();
+            checks.cureEquipment();
             checks.distanceSpeed();
             checks.piglins();
             checks.horsemen();
@@ -142,7 +143,48 @@ final class RegressionCheck {
             "Bred rabbit missing or duplicating combat goals");
     }
 
-    private void legacyCure() {
+    private void cureEquipment() {
+        config("{\"testMode\":true,\"enableTotemSecondLife\":false,\"enableShieldGear\":false}");
+        for (boolean legacy : new boolean[]{false, true}) {
+            var zombie = equippedVillager(legacy);
+            ItemStack shield = new ItemStack(Items.SHIELD);
+            if (legacy) shield.setDamageValue(20);
+            // Use vanilla's pickup path, including its choice of slot and drop chance.
+            zombie.equipItemIfPossible(level, shield.copy());
+            test.assertTrue(ItemStack.matches(zombie.getOffhandItem(), shield)
+                && zombie.getDropChances().byEquipment(EquipmentSlot.OFFHAND) == 2,
+                "Shield pickup did not produce a guaranteed offhand drop");
+            assertCureDrop(zombie, shield);
+        }
+
+        config("{\"testMode\":true,\"enableTotemSecondLife\":false}");
+        var current = equippedVillager(false);
+        test.assertTrue(current.getOffhandItem().is(Items.SHIELD), "Generated shield missing");
+        assertCureDrop(current, ItemStack.EMPTY);
+
+        config("{\"testMode\":true}");
+        var legacy = equippedVillager(true);
+        test.assertTrue(legacy.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+            && legacy.getEquipmentSlotForItem(legacy.getOffhandItem()) == EquipmentSlot.MAINHAND,
+            "Expected a generated offhand totem that vanilla picks up in the main hand");
+        legacy.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+        legacy.getMainHandItem().setDamageValue(20);
+        assertCureDrop(legacy, new ItemStack(Items.IRON_BOOTS));
+
+        // A config match alone cannot distinguish a normal sword from a player's.
+        for (int sharpness : new int[]{0, 5, 10}) {
+            String enchantments = sharpness == 0 ? "{}" : "{\"minecraft:sharpness\":" + sharpness + "}";
+            config("{\"testMode\":true,\"defaults\":{\"weapon\":\"minecraft:iron_sword\","
+                + "\"weaponEnchantments\":" + enchantments + "}}");
+            var custom = equippedVillager(true);
+            ItemStack sword = custom.getMainHandItem().copy();
+            test.assertTrue(sword.is(Items.IRON_SWORD) && sword.isEnchanted() == (sharpness > 0),
+                "Configured weapon missing");
+            assertCureDrop(custom, sharpness <= 5 ? sword : ItemStack.EMPTY);
+        }
+    }
+
+    private ZombieVillager equippedVillager(boolean legacy) {
         var original = EntityTypes.ZOMBIE_VILLAGER.create(level, EntitySpawnReason.COMMAND);
         original.setPos(player.position().add(0, 0, 3));
         original.setCustomName(Component.literal("Mira"));
@@ -151,12 +193,14 @@ final class RegressionCheck {
         OverpoweredMobs.applyElite(original);
         EquipmentHelper.equipOPGear(original, level.registryAccess());
         for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (!original.getItemBySlot(slot).isEmpty()) original.setDropChance(slot, 2);
+            if (original.getItemBySlot(slot).isEmpty()) continue;
+            test.assertTrue(original.getDropChances().byEquipment(slot) == 0, "Generated gear can drop " + slot);
+            if (legacy) original.setDropChance(slot, 2);
         }
-        // A picked-up replacement has exactly the same guaranteed drop chance.
-        original.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
-        original.setDropChance(EquipmentSlot.FEET, 2);
-        original.getMainHandItem().setDamageValue(20);
+        return original;
+    }
+
+    private void assertCureDrop(ZombieVillager original, ItemStack expected) {
         var zombie = EntityTypes.ZOMBIE_VILLAGER.create(level, EntitySpawnReason.LOAD);
         zombie.restoreFrom(original);
         test.assertTrue(level.addFreshEntity(zombie), "Missing saved zombie villager");
@@ -169,8 +213,9 @@ final class RegressionCheck {
         zombie.tick();
         var villagers = level.getEntitiesOfClass(Villager.class, area);
         var drops = level.getEntitiesOfClass(ItemEntity.class, area);
-        test.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(Items.IRON_BOOTS),
-            "Cure released legacy gear or removed a replacement " + drops);
+        test.assertTrue(expected.isEmpty() ? drops.isEmpty()
+            : drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), expected),
+            "Expected cure drop " + expected + ", got " + drops);
         test.assertTrue(villagers.size() == 1 && villagers.getFirst().entityTags().equals(java.util.Set.of("keep"))
             && Component.literal("Mira").equals(villagers.getFirst().getCustomName()), "Cure lost name or leaked tags");
         Villager cured = villagers.getFirst();
@@ -178,7 +223,7 @@ final class RegressionCheck {
         test.assertTrue(infected != null && infected.entityTags().equals(java.util.Set.of("keep")),
             "Reinfection inherited stale combat state");
         infected.discard();
-        drops.getFirst().discard();
+        drops.forEach(Entity::discard);
     }
 
     private void distanceSpeed() {

@@ -161,12 +161,17 @@ final class RegressionCheck {
         var current = equippedVillager(false);
         test.assertTrue(current.getOffhandItem().is(Items.SHIELD), "Generated shield missing");
         assertCureDrop(current, ItemStack.EMPTY);
+        // Old generated shields have no ownership marker to distinguish them from pickups.
+        assertCureDrop(equippedVillager(true), new ItemStack(Items.SHIELD));
 
         config("{\"testMode\":true}");
         var legacy = equippedVillager(true);
         test.assertTrue(legacy.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
             && legacy.getEquipmentSlotForItem(legacy.getOffhandItem()) == EquipmentSlot.MAINHAND,
             "Expected a generated offhand totem that vanilla picks up in the main hand");
+        test.assertTrue(legacy.getMainHandItem().is(Items.NETHERITE_SWORD)
+            && legacy.getItemBySlot(EquipmentSlot.CHEST).is(Items.NETHERITE_CHESTPLATE),
+            "Missing legacy sword or armor");
         legacy.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
         legacy.getMainHandItem().setDamageValue(20);
         assertCureDrop(legacy, new ItemStack(Items.IRON_BOOTS));

@@ -185,6 +185,8 @@ Run `/opm testsword` as a player to receive an unbreakable netherite **OPM Test 
 
 Drops remain dynamic: monster loot-table drops are multiplied by 1.2× without armor and 3× with armor. Equipped gear is excluded, and boosted mobs' armor and weapons never drop, including from elites.
 
+Curing a zombie villager returns picked-up equipment. Older elite saves used the same guaranteed drop chance for generated gear and pickups. Cures return ambiguous shields and ordinary configured weapons from those saves, even if the mod originally supplied them. Newly generated gear, identifiable legacy armor and weapons with above-limit enchantments, and legacy offhand totems stay out of cure drops.
+
 ## Downloads
 
 Choose the Fabric JAR matching your exact Minecraft version from [GitHub Releases](https://github.com/evan6509/Overpowered-Mobs-2/releases). Install only one Overpowered Mobs JAR. If your target has no published asset yet, build it locally.
